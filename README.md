@@ -345,6 +345,9 @@ Benefits:
 #### Containment Amount is not adjustable
 That is by design. **Containment Amount is only adjustable when Audyssey LFC is On.** Turn on the LFC switch first -- the Containment Amount entity will then become available. When LFC is off, the AVR itself greys the field out.
 
+#### Dynamic Volume / Dynamic EQ: "Internal Server Error" (HTTP 500) in older versions
+The receiver answers HTTP 500 when Dynamic Volume or Dynamic EQ is set to the value it already has, and while the setting is greyed out (DIRECT / PURE DIRECT, or for a moment while the sound mode is changing). Since v0.3.16 the integration reads the live value first and sends nothing if it already matches, waits up to 6 s while the setting is greyed out, and leaves it unchanged (info log, no error) if it stays greyed out, as in DIRECT. Set the sound mode first and Dynamic Volume after it; the order within one automation is enough.
+
 #### Zone 3 or Zone 4 power switch shows as unavailable
 That's expected if your AVR model doesn't support those zones (like the AVR-X3700H, which only has Main Zone and Zone 2). The switches will automatically become available on models that expose Zone 3 / Zone 4.
 
@@ -357,10 +360,9 @@ The network and Now Playing sensors use HA's Diagnostic category -- they appear 
 
 ### Version history
 
+- **v0.3.16** -- Audyssey settings no longer fail with HTTP 500: the live value is read first and nothing is sent if it already matches (the receiver rejects same-value writes for Dynamic Volume and Dynamic EQ), a greyed-out setting is waited for up to 6 s (sound mode still changing) and left alone in DIRECT / PURE DIRECT. Any error from the receiver is now raised as a Home Assistant error, so `continue_on_error: true` in automations works (before, a raw HTTP error stopped the whole automation).
 - **v0.3.15** -- Added **Reconfigure**: change the receiver address (e.g. after its IP changed) from the integration menu without deleting it, so entities and history are kept.
 - **v0.3.14** -- Repository moved to `tadasburovas/Denon-Advanced-Audio` (GitHub account rename); manifest links and codeowner updated. No functional changes.
-- **v0.3.13** -- Marketplace/HACS readiness: added hassfest and HACS validation CI, `integration_type` in the manifest, and updated install instructions. No functional changes.
-- **v0.3.12** -- Zone power switches now try **telnet first** (`ZMON`/`ZMOFF`, `Z2ON`/`Z2OFF`, `Z3ON`/`Z3OFF`) and verify over HTTP, and only fall back to the `/ajax/` request if telnet is busy or the zone didn't change. v0.3.11 tried HTTP first and waited 3 s before falling back, so powering the receiver on took ~3.7 s when HTTP was being ignored; telnet-first takes about a second, which lets automations power the receiver up while a TV is still booting.
 
 ### License
 

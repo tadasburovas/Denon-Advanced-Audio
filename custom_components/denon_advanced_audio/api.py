@@ -48,14 +48,70 @@ class DenonAdvancedAudioApi:
                 "Turn on the receiver (or a zone) and try again."
             )
 
-    async def _ajax_set(self, path: str, xml_type: int, xml_payload: str) -> None:
-        await self._require_zone_powered("change this setting")
+    async def _ajax_set(self, path: str, xml_type: int, xml_payload: str, *, check_power: bool = True) -> None:
+        if check_power:
+            await self._require_zone_powered("change this setting")
 
         data = quote(xml_payload, safe="")
         url = f"{self.base_url}/ajax/{path}/set_config?type={xml_type}&data={data}"
-        await self._http_get_text(url)
+        try:
+            await self._http_get_text(url)
+        except aiohttp.ClientResponseError as err:
+            # Raised as HomeAssistantError so `continue_on_error` in automations works
+            # (HA only lets HomeAssistantError through, a raw aiohttp error stops the script).
+            raise HomeAssistantError(
+                f"The receiver rejected the setting {xml_payload} (HTTP {err.status})"
+            ) from err
+        except (aiohttp.ClientError, asyncio.TimeoutError) as err:
+            raise HomeAssistantError(f"Could not reach the receiver: {err}") from err
         await asyncio.sleep(0.3)
 
+    # Audyssey settings (get/set_config?type=9). The receiver answers HTTP 500 when a value is
+    # set to what it already is, and while a setting is greyed out (gray != "0": e.g. Dynamic
+    # Volume / Dynamic EQ in DIRECT or PURE DIRECT, or for a moment while the sound mode is
+    # changing). So: read the live value first, skip if it already matches, wait a few seconds
+    # if the setting is greyed out (a mode change usually finishes in 1-3 s), and leave it
+    # alone if it stays greyed out (DIRECT: the receiver bypasses Audyssey, nothing to set).
+    AUDYSSEY_WAIT_S = 6.0
+    AUDYSSEY_POLL_S = 0.5
+
+    def _extract_gray(self, text: str, tag: str):
+        m = re.search(rf'<{tag}[^>]*\bgray="(\d+)"[^>]*>', text)
+        return m.group(1) if m else None
+
+    async def _audyssey_set(self, tag: str, value: str) -> None:
+        await self._require_zone_powered("change this setting")
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self.AUDYSSEY_WAIT_S
+        while True:
+            text = await self._ajax_get_safe("audio", 9)
+            current = self._extract(text, tag)
+            gray = self._extract_gray(text, tag)
+            if current == value:
+                _LOGGER.debug("Audyssey %s already %s, nothing to send", tag, value)
+                return
+            if gray in (None, "0"):
+                break
+            if loop.time() >= deadline:
+                _LOGGER.info(
+                    "Audyssey %s is not adjustable in the current sound mode (gray=%s, e.g. DIRECT); "
+                    "left at %s instead of %s", tag, gray, current, value)
+                return
+            await asyncio.sleep(self.AUDYSSEY_POLL_S)
+        try:
+            await self._ajax_set("audio", 9, f"<{tag}>{value}</{tag}>", check_power=False)
+        except HomeAssistantError:
+            # The receiver sometimes applies the value and still answers 500: check before failing.
+            if self._extract(await self._ajax_get_safe("audio", 9), tag) == value:
+                _LOGGER.debug("Audyssey %s set to %s despite an error answer", tag, value)
+                return
+            raise
+
+    async def _ajax_get_safe(self, path: str, xml_type: int) -> str:
+        try:
+            return await self._ajax_get(path, xml_type)
+        except (aiohttp.ClientError, asyncio.TimeoutError) as err:
+            raise HomeAssistantError(f"Could not read the receiver settings: {err}") from err
 
 
     def _extract(self, text: str, tag: str):
@@ -150,24 +206,22 @@ class DenonAdvancedAudioApi:
         }
 
     async def async_set_multeq(self, value: str):
-        await self._ajax_set("audio", 9, f"<MultEQ>{value}</MultEQ>")
+        await self._audyssey_set("MultEQ", value)
 
     async def async_set_dynamic_eq(self, on: bool):
-        v = "1" if on else "2"
-        await self._ajax_set("audio", 9, f"<DynamicEQ>{v}</DynamicEQ>")
+        await self._audyssey_set("DynamicEQ", "1" if on else "2")
 
     async def async_set_dynamic_volume(self, value: str):
-        await self._ajax_set("audio", 9, f"<DynamicVolume>{value}</DynamicVolume>")
+        await self._audyssey_set("DynamicVolume", value)
 
     async def async_set_reference_level_offset(self, value: str):
-        await self._ajax_set("audio", 9, f"<ReferenceLevelOffset>{value}</ReferenceLevelOffset>")
+        await self._audyssey_set("ReferenceLevelOffset", value)
 
     async def async_set_lfc(self, on: bool):
-        v = "1" if on else "2"
-        await self._ajax_set("audio", 9, f"<AudysseyLFC>{v}</AudysseyLFC>")
+        await self._audyssey_set("AudysseyLFC", "1" if on else "2")
 
     async def async_set_containment_amount(self, value: str):
-        await self._ajax_set("audio", 9, f"<Containmentamount>{value}</Containmentamount>")
+        await self._audyssey_set("Containmentamount", value)
 
     async def async_get_audio_delay_config(self) -> dict:
         text = await self._ajax_get("audio", 6)
