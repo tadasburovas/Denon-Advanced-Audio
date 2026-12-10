@@ -1,4 +1,6 @@
-## Denon Advanced Audio -- Home Assistant Integration
+<p align="center"><img src="custom_components/denon_advanced_audio/brand/logo@2x.png" alt="Denon Advanced Audio" height="128"></p>
+
+# Denon Advanced Audio -- Home Assistant Integration
 
 [![HACS Default](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://github.com/hacs/integration)
 [![Validate](https://github.com/tadasburovas/Denon-Advanced-Audio/actions/workflows/validate.yml/badge.svg)](https://github.com/tadasburovas/Denon-Advanced-Audio/actions/workflows/validate.yml)
