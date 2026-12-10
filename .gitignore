@@ -11,3 +11,6 @@ home-assistant.log*
 # Local development / deploy scripts (not for distribution)
 deploy.ps1
 update_*.ps1
+
+# Claude Code personal settings
+.claude/settings.local.json
