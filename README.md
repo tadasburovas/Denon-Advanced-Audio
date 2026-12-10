@@ -1,5 +1,9 @@
 ## Denon Advanced Audio -- Home Assistant Integration
 
+[![HACS Default](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://github.com/hacs/integration)
+[![Validate](https://github.com/tadasburovas/Denon-Advanced-Audio/actions/workflows/validate.yml/badge.svg)](https://github.com/tadasburovas/Denon-Advanced-Audio/actions/workflows/validate.yml)
+[![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=tadasburovas&repository=Denon-Advanced-Audio&category=integration)
+
 Home Assistant custom integration exposing **advanced Denon AVR settings** that are not available in the built-in Denon integration -- Speaker Presets, MultEQ XT32, full Audyssey control, Zone Power, ECO / power-saving settings, Front Display brightness, Subwoofer Levels, Volume settings, Audio Delay, Restorer, Network Control, AirPlay, full network diagnostics, and (new in v0.3.0) **live "Now Playing" audio and video quality sensors**.
 
 Developed and tested against **Denon AVR-X3700H**, but should work with any Denon AVR-X or AVC series receiver that exposes the standard /ajax/ web control endpoints.
@@ -142,10 +146,15 @@ All entities poll the AVR every 30 seconds by default. Diagnostic sensors are sh
 
 ### Installation
 
+Requires **Home Assistant 2026.3 or newer**.
+
 #### Option 1 -- HACS / Home Assistant Marketplace (recommended)
 
-- In Home Assistant, open **HACS** (or **Settings -> Marketplace** in Home Assistant 2026.11+)
-- Search for **Denon Advanced Audio**
+Denon Advanced Audio is included in the default HACS / Marketplace catalog -- no custom repository needed.
+
+[![Open your Home Assistant instance and open this repository inside HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=tadasburovas&repository=Denon-Advanced-Audio&category=integration)
+
+- Click the button above, or in Home Assistant open **HACS** (or **Settings -> Marketplace** in Home Assistant 2026.11+) and search for **Denon Advanced Audio**
 - Click **Download**
 - Restart Home Assistant
 
@@ -161,23 +170,28 @@ Final folder structure:
 config/
 `-- custom_components/
     `-- denon_advanced_audio/
+        |-- brand/
+        |-- translations/
         |-- __init__.py
         |-- api.py
+        |-- config_flow.py
         |-- const.py
         |-- coordinator.py
-        |-- config_flow.py
         |-- entity.py
         |-- manifest.json
         |-- number.py
         |-- select.py
         |-- sensor.py
+        |-- strings.json
         |-- switch.py
         `-- telnet.py
 ```
 
 ### Configuration
 
-- Go to **Settings -> Devices & services -> Add integration**
+[![Open your Home Assistant instance and start setting up Denon Advanced Audio.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=denon_advanced_audio)
+
+- Click the button above, or go to **Settings -> Devices & services -> Add integration**
 - Search for **Denon Advanced Audio**
 - Enter:
 
