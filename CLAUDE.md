@@ -22,8 +22,8 @@ Adds receiver settings the core Denon integration lacks (Audyssey, speaker prese
 - All I/O async; never block the event loop. Don't swallow exceptions silently in new code.
 - New code follows the kit conventions (translation_key, EntityDescription, runtime_data); refactor existing code only when asked.
 - New behaviour → add tests under `tests/` (see `/ha-test`; there is no harness yet, set it up on first need).
-- Releases via `/ha-release`: bump `manifest.json`, README › Version history keeps the last three releases. Never move a pushed tag.
-- Code and README in English; talk to the user in Lithuanian.
+- Releases via `/ha-release`; history lives in GitHub Releases (README only links there). Never move a pushed tag.
+- README and release notes follow `/ha-docs`; code and README in English only; talk to the user in Lithuanian.
 
 ## Verify
 `python scripts/check.py` (manifest, translations, ruff). CI runs hassfest + HACS validation.

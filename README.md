@@ -1,259 +1,142 @@
 <p align="center"><img src="custom_components/denon_advanced_audio/brand/logo@2x.png" alt="Denon Advanced Audio" height="128"></p>
 
-# Denon Advanced Audio -- Home Assistant Integration
+# Denon Advanced Audio
 
 [![HACS Default](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://github.com/hacs/integration)
 [![Validate](https://github.com/tadasburovas/Denon-Advanced-Audio/actions/workflows/validate.yml/badge.svg)](https://github.com/tadasburovas/Denon-Advanced-Audio/actions/workflows/validate.yml)
 [![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=tadasburovas&repository=Denon-Advanced-Audio&category=integration)
 
-Home Assistant custom integration exposing **advanced Denon AVR settings** that are not available in the built-in Denon integration -- Speaker Presets, MultEQ XT32, full Audyssey control, Zone Power, ECO / power-saving settings, Front Display brightness, Subwoofer Levels, Volume settings, Audio Delay, Restorer, Network Control, AirPlay, full network diagnostics, and (new in v0.3.0) **live "Now Playing" audio and video quality sensors**.
+Home Assistant custom integration exposing the **advanced Denon AVR settings** that the built-in Denon integration does not: speaker presets, full Audyssey control, volume limits, subwoofer levels, sound modes, zone power, ECO settings, front display, network diagnostics, and live **"Now Playing" audio and video quality** sensors.
 
-Developed and tested against **Denon AVR-X3700H**, but should work with any Denon AVR-X or AVC series receiver that exposes the standard /ajax/ web control endpoints.
+> Unofficial. Not affiliated with or endorsed by Denon. It complements the built-in `denonavr` integration (keep using that one for volume, source and media control).
 
-**Primary transport is HTTP** (Denon web control API). One optional brief telnet query per poll cycle is used to read live audio/video format information that the /ajax/ API does not expose.
+## Features
 
-### Features
+- **Speaker & Audyssey** – Speaker Preset 1 / 2, MultEQ XT32 (Reference / L/R Bypass / Flat / Off), Dynamic EQ, Dynamic Volume (Off / Light / Medium / Heavy), Reference Level Offset (0 / 5 / 10 / 15 dB), LFC and Containment Amount (1–7).
+- **Volume** – Volume Scale, Volume Limit, Power On Level, Mute Level.
+- **Audio** – Restorer, Subwoofer Level 1 / 2 (−12.0 … +12.0 dB in 0.5 dB steps), Auto Lip Sync, Audio Delay (0–999 ms).
+- **Sound mode** – a quick selector mirroring the receiver's Movie / Music / Game / Pure buttons, and a full selector of the individual modes (Stereo, Direct, Pure Direct, Auto, Dolby Surround, DTS Neural:X, Multi Ch Stereo, Virtual, Mono Movie, Rock Arena, Jazz Club, Matrix, Video Game). Verified against a real AVR-X3700H, not guessed from protocol docs.
+- **Now Playing quality** – audio format (e.g. `Dolby Atmos`, `DTS:X`, `PCM`), signal category, sample rate, video input/output resolution and scaling – handy to confirm that Atmos, DTS:X or 4K passthrough actually reaches the AVR.
+- **Zone power** – Main Zone and Zone 2–4 power switches named after your custom zone names (e.g. "Kitchen Power"); Zones 3 / 4 only where the model has them.
+- **ECO / General** – ECO Mode, Power On Default, On Screen Display, Auto Standby (Main Zone and Zone 2), Front Display brightness.
+- **Network** – Network Control, AirPlay, plus diagnostic sensors: IP, MAC (Ethernet / Wi-Fi), connection type, DHCP, physical connection, router and internet access.
+- **Device** – model and name are read from the AVR; the Ethernet MAC is added to the device registry so Home Assistant links it with other integrations for the same receiver (e.g. `denonavr`).
+- **Safe writes** – settings are not sent when they already have the requested value or when all zones are off (the receiver would reject them); receiver errors are raised as Home Assistant errors.
 
-#### Speaker & Audyssey
-- **Speaker Preset** -- switch between Preset 1 / Preset 2
-- **MultEQ XT32** -- Reference / L/R Bypass / Flat / Off
-- **Dynamic EQ** -- on / off switch
-- **Dynamic Volume** -- Off / Light / Medium / Heavy
-- **Reference Level Offset** -- 0 / 5 / 10 / 15 dB
-- **Audyssey LFC** -- on / off switch
-- **Containment Amount** -- 1 -- 7 (only available when LFC is On)
-
-#### Volume
-- **Volume Scale** -- 0-98 / -79.5 dB ... 18.0 dB
-- **Volume Limit** -- Off, -20 dB ... 0 dB
-- **Power On Level** -- -80 dB ... +18 dB
-- **Mute Level** -- Full / -40 dB / -20 dB
-
-#### Audio
-- **Restorer** -- Off / Low / Medium / High
-- **Subwoofer Level 1** -- -12.0 dB ... +12.0 dB in 0.5 dB steps
-- **Subwoofer Level 2** -- -12.0 dB ... +12.0 dB in 0.5 dB steps
-- **Auto Lip Sync** -- on / off
-- **Audio Delay** -- 0 -- 999 ms
-
-#### Now Playing Quality *(new in v0.3.0, read-only)*
-
-Live information about the currently playing content, exposed as diagnostic sensors:
-
-- **Audio Format** -- decoded format from the AVR (e.g. `Dolby Audio - DD`, `Dolby Atmos`, `DTS-HD MA`, `DTS:X`, `PCM`)
-- **Audio Category** -- signal family (`Dolby`, `DTS`, `PCM`, `Multi-ch PCM`, `Auro-3D`, `HEOS/Streaming`, etc.)
-- **Audio Sample Rate** -- `48 kHz`, `96 kHz`, `192 kHz`, etc.
-- **Video Input Resolution** -- resolution received from the source device (e.g. `4K50`, `1080p60`)
-- **Video Output Resolution** -- resolution sent to the TV (e.g. `4K50`, `1080p60`)
-- **Video Scaling** -- `Passthrough` / `Upscaling` / `Downscaling`
-
-These values change automatically as the source device (Blu-ray, streaming box, console) switches formats. Useful for verifying that Atmos, DTS:X, or 4K passthrough is actually reaching the AVR.
-
-#### Sound Mode *(added in v0.3.5, rebuilt against real hardware in v0.3.7, quick-mode memory added in v0.3.8, Pure quick-select fixed in v0.3.10)*
-
-Both entities are set via telnet (`MS<mode>`). Their mode list and grouping were verified by probing an actual AVR-X3700H and cross-checking against its own "Sound Mode" UI, not guessed from protocol docs -- the receiver's UI groups modes into four categories: Movie, Music, Game, and Pure. Movie/Music/Game share a common pool of modes plus 1-3 exclusive to each; Pure has its own three (Direct, Pure Direct, Auto) -- though Auto itself behaves like a fifth "resolving" command (see below), so Pure isn't fully walled off from the shared pool either.
-
-- **Sound Mode (Quick)** -- Movie / Music / Game / Pure, mirroring the receiver's own remote/UI buttons. For Movie/Music/Game, sending one of these doesn't set a distinct state -- it jumps to whichever concrete mode was last selected within that category, leaving that mode untouched. Pure has no equivalent telnet command (probing confirmed `MSPURE` is simply a no-op, not a real category-select), so the integration remembers which of Direct/Pure Direct/Auto you last used and sends that specific command instead -- defaulting to Pure Direct only if nothing's been remembered yet. "Auto" behaves like a fifth resolving command one level down: it isn't a fixed state either, it resolves to whatever processing best fits current content (confirmed: selecting Auto with PCM content playing read back as "Dolby Audio - Dolby Surround", not "Auto") -- picking it explicitly is the only way the integration can ever learn you use it, since it never shows up as the raw mode on its own. Because of all this, this entity's shown state can only be determined for certain when the active mode uniquely belongs to one category (e.g. "Mono Movie" -> Movie, or "Direct"/"Pure Direct" -> Pure); for a mode reachable from more than one category (Stereo, Dolby Surround, DTS Neural:X, Multi Ch Stereo, Virtual -- reachable from Movie/Music/Game directly, or from Pure via Auto) the receiver genuinely doesn't expose which one produced it, so the integration falls back to whichever category was last picked or inferred and keeps showing that until proven otherwise. Neither this memory nor the remembered Pure submode survive a Home Assistant restart, and both can go stale if you change modes entirely outside Home Assistant while landing on something reachable from more than one category -- they only re-sync the next time an unambiguous mode is observed.
-- **Sound Mode** -- the full set of concretely-selectable modes (Stereo, Direct, Pure Direct, Auto, Dolby Surround, DTS Neural:X, Multi Ch Stereo, Virtual, Mono Movie, Rock Arena, Jazz Club, Matrix, Video Game). Hidden by default -- enable it for direct access. Its option list narrows to the modes belonging to the currently active category when that's determinable, or to the modes shared by Movie/Music/Game when it isn't (still ruling out Pure, whose three modes are never in that shared pool). "DTS Virtual:X" is recognized and displayed correctly when it's the receiver's active mode, but isn't offered as a choice -- no working SET command for it was found.
-
-#### Zone Power
-- **Main Zone Power** -- on / off
-- **Zone 2 Power** -- on / off
-- **Zone 3 Power** -- auto-hidden if not supported by your AVR
-- **Zone 4 Power** -- auto-hidden if not supported by your AVR
-
-Each switch uses the **custom zone name** configured on the AVR (e.g. if Zone 2 is renamed to "Kitchen", the entity appears as "Kitchen Power").
-
-#### ECO / General
-- **ECO Mode** -- On / Auto / Off
-- **Power On Default** -- Last / On / Auto / Off
-- **On Screen Display** -- Always On / Auto / Off
-- **Auto Standby Main Zone** -- 60 min / 30 min / 15 min / Off
-- **Auto Standby Zone 2** -- 8 hours / 4 hours / 2 hours / Off
-
-#### Front Display
-- **Front Display** -- Bright / Dim / Dark / Off (controls the AVR's front panel brightness)
-
-#### Network
-- **Network Control** -- Off / Always On
-- **AirPlay** -- on / off
-
-#### Network Diagnostics *(read-only)*
-
-Hidden by default in HA's Diagnostic section:
-
-- **IP Address**
-- **MAC Address (Ethernet)**
-- **MAC Address (Wi-Fi)**
-- **Connection Type** -- Wired (Ethernet) / Wi-Fi / Not connected
-- **DHCP** -- On / Off
-- **Physical Connection** -- OK / Failed
-- **Router Access** -- OK / Failed
-- **Internet Access** -- OK / Failed
-
-#### Device info
-- Model and friendly name are read directly from the AVR at setup
-- All entities are grouped under a single Home Assistant device
-- Integration branding (icon + logo) available for HA UI and HACS
-- Ethernet MAC address is added to the device registry so HA can link with other integrations (e.g. denonavr) that reference the same AVR
-
-### Entities
-
-| Entity | Platform | Notes |
-|---|---|---|
-| Speaker Preset | select | Preset 1 / Preset 2 |
-| MultEQ XT32 | select | Reference / L/R Bypass / Flat / Off |
-| Dynamic EQ | switch | on / off |
-| Dynamic Volume | select | Off / Light / Medium / Heavy |
-| Reference Level Offset | select | 0 -- 15 dB |
-| Audyssey LFC | switch | on / off |
-| Containment Amount | number | 1 -- 7, only available when LFC is On |
-| Volume Scale | select | 0-98 / -79.5 dB ... 18.0 dB |
-| Volume Limit | select | Off, -20 dB ... 0 dB |
-| Power On Level | select | -80 dB ... +18 dB |
-| Mute Level | select | Full / -40 dB / -20 dB |
-| Restorer | select | Off / Low / Medium / High |
-| Subwoofer Level 1 | number | -12.0 ... +12.0 dB, step 0.5 |
-| Subwoofer Level 2 | number | -12.0 ... +12.0 dB, step 0.5 |
-| Auto Lip Sync | switch | on / off |
-| Audio Delay | number | 0 -- 999 ms |
-| Main Zone Power | switch | Uses custom zone name |
-| Zone 2 Power | switch | Uses custom zone name |
-| Zone 3 Power | switch | Hidden if not supported |
-| Zone 4 Power | switch | Hidden if not supported |
-| ECO Mode | select | On / Auto / Off |
-| Power On Default | select | Last / On / Auto / Off |
-| On Screen Display | select | Always On / Auto / Off |
-| Auto Standby Main Zone | select | 60 / 30 / 15 min / Off |
-| Auto Standby Zone 2 | select | 8 / 4 / 2 hours / Off |
-| Front Display | select | Bright / Dim / Dark / Off |
-| Network Control | select | Off / Always On |
-| AirPlay | switch | on / off |
-| Audio Format | sensor | Diagnostic. e.g. `Dolby Atmos`, `PCM` |
-| Audio Category | sensor | Diagnostic. `Dolby` / `DTS` / `PCM` / ... |
-| Audio Sample Rate | sensor | Diagnostic. e.g. `48 kHz` |
-| Video Input Resolution | sensor | Diagnostic. e.g. `4K50` |
-| Video Output Resolution | sensor | Diagnostic. e.g. `4K50` |
-| Video Scaling | sensor | Diagnostic. `Passthrough` / `Upscaling` / `Downscaling` |
-| IP Address | sensor | Diagnostic |
-| MAC Address (Ethernet) | sensor | Diagnostic |
-| MAC Address (Wi-Fi) | sensor | Diagnostic |
-| Connection Type | sensor | Diagnostic |
-| DHCP | sensor | Diagnostic |
-| Physical Connection | sensor | Diagnostic |
-| Router Access | sensor | Diagnostic |
-| Internet Access | sensor | Diagnostic |
-
-All entities poll the AVR every 30 seconds by default. Diagnostic sensors are shown in a collapsed section below the main controls in Home Assistant's device page.
-
-### Installation
-
-Requires **Home Assistant 2026.3 or newer**.
-
-#### Option 1 -- HACS / Home Assistant Marketplace (recommended)
-
-Denon Advanced Audio is included in the default HACS / Marketplace catalog -- no custom repository needed.
-
-[![Open your Home Assistant instance and open this repository inside HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=tadasburovas&repository=Denon-Advanced-Audio&category=integration)
-
-- Click the button above, or in Home Assistant open **HACS** (or **Settings -> Marketplace** in Home Assistant 2026.11+) and search for **Denon Advanced Audio**
-- Click **Download**
-- Restart Home Assistant
-
-#### Option 2 -- Manual
-
-- Download this repository as a ZIP
-- Copy the folder `custom_components/denon_advanced_audio` into your Home Assistant `config/custom_components/` directory
-- Restart Home Assistant
-
-Final folder structure:
-
-```
-config/
-`-- custom_components/
-    `-- denon_advanced_audio/
-        |-- brand/
-        |-- translations/
-        |-- __init__.py
-        |-- api.py
-        |-- config_flow.py
-        |-- const.py
-        |-- coordinator.py
-        |-- entity.py
-        |-- manifest.json
-        |-- number.py
-        |-- select.py
-        |-- sensor.py
-        |-- strings.json
-        |-- switch.py
-        `-- telnet.py
-```
-
-### Configuration
-
-[![Open your Home Assistant instance and start setting up Denon Advanced Audio.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=denon_advanced_audio)
-
-- Click the button above, or go to **Settings -> Devices & services -> Add integration**
-- Search for **Denon Advanced Audio**
-- Enter:
-
-| Field | Example | Notes |
-|---|---|---|
-| **Base URL** | https://192.168.1.100:10443 | Denon web control URL (see below) |
-| **Verify SSL certificate** | off | Denon uses a self-signed certificate; leave unchecked unless you use a reverse proxy with a valid certificate |
-
-The device name and model are read automatically from the AVR -- no need to enter them manually.
-
-#### Finding your Denon Base URL
-
-Denon AVRs expose a web control interface on ports **8080 (HTTP)** and **10443 (HTTPS)**. Recommended URL formats:
-
-| Setup | Base URL |
-|---|---|
-| Direct local access (HTTPS) | https://192.168.X.X:10443 |
-| Direct local access (HTTP) | http://192.168.X.X:8080 |
-| Behind reverse proxy | https://avr.example.com |
-
-You can test by opening the URL in a browser -- you should see the Denon web control page.
-
-#### Telnet requirement for Now Playing sensors *(new in v0.3.0)*
-
-The six Now Playing Quality sensors require **TCP port 23 (telnet)** to be reachable on the AVR (which it is by default on all X-series receivers). The integration opens a very brief telnet connection (approximately 1 second) once per poll cycle, sends four query commands, and immediately closes the socket.
-
-If you also use the **built-in Home Assistant Denon integration** with telnet enabled, occasional collisions may occur because the AVR only accepts one telnet connection at a time. To avoid this, either:
-
-- Disable telnet in the built-in `denonavr` integration (Settings -> Devices & services -> Denon (built-in) -> Configure -> uncheck telnet), **or**
-- Increase this integration's scan interval by editing `const.py` (`DEFAULT_SCAN_INTERVAL`) to 60 seconds or more.
-
-The Now Playing sensors will simply return `None` on collision and pick up correct values on the next poll.
-
-### Tested devices
+## Supported devices
 
 | Model | Status |
 |---|---|
-| Denon AVR-X3700H | Fully tested |
+| Denon AVR-X3700H | Tested |
 
-Should also work on any Denon AVR-X or AVC series receiver that exposes the standard /ajax/ web control endpoints (most 2018+ models). Now Playing sensors require the receiver to support the `SSINFAISSIG`, `SSINFAISFSV`, `SSINFSIGRES`, and `SYSDA` telnet commands (X-series 2018+ receivers).
+Other Denon AVR-X and AVC receivers that expose the standard `/ajax/` web control endpoints (most 2018+ models) should work but are untested. The Now Playing sensors need the `SSINFAISSIG`, `SSINFAISFSV`, `SSINFSIGRES` and `SYSDA` telnet commands (X-series 2018+). Please open an issue with your model and firmware version, whether it works or not.
 
-If your model works (or does not), please open an issue with the model name and firmware version.
+## Requirements
 
-### Example Control Card
+- Home Assistant 2026.3 or newer.
+- The receiver's web control interface reachable from Home Assistant: port **8080** (HTTP) or **10443** (HTTPS), or via a reverse proxy.
+- For the Now Playing sensors and sound modes: **TCP port 23 (telnet)** reachable on the receiver (enabled by default on X-series).
+- The receiver powered on (not in standby) to change settings.
 
-Want a Denon-style control card in Home Assistant? A ready-to-use Lovelace YAML card is included in `examples/denon_control_panel.yaml`.
+## Installation
 
-The card layout mirrors the Denon Web Control page structure:
+### HACS (recommended)
 
-- **Zones** -- power toggles for Main Zone / Zone 2 / Zone 3 / Zone 4
-- **Speaker Preset** -- Preset 1 / Preset 2
-- **Audyssey** -- MultEQ XT32, Dynamic EQ, Dynamic Volume, Reference Level Offset, LFC, Containment Amount
-- **Volume** -- Scale, Limit, Power On Level, Mute Level
-- **Audio** -- Restorer, Subwoofer 1 and 2 levels, Auto Lip Sync, Audio Delay
-- **General & ECO** -- ECO Mode, Power On Default, On Screen Display, Auto Standby
-- **Network** -- Network Control, AirPlay
+[![Open your Home Assistant instance and open this repository inside HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=tadasburovas&repository=Denon-Advanced-Audio&category=integration)
 
-#### Now Playing Quality card *(new in v0.3.0)*
+1. Click the button above, or open **HACS** (**Settings → Marketplace** in Home Assistant 2026.11+) and search for **Denon Advanced Audio**.
+2. Click **Download**.
+3. Restart Home Assistant.
 
-Drop this Markdown card next to your existing dashboard to see live playback quality:
+### Manual
+
+1. Copy `custom_components/denon_advanced_audio` into your `config/custom_components/` folder.
+2. Restart Home Assistant.
+
+## Configuration
+
+[![Open your Home Assistant instance and start setting up Denon Advanced Audio.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=denon_advanced_audio)
+
+1. Click the button above, or go to **Settings → Devices & services → Add integration** and search for **Denon Advanced Audio**.
+2. Fill in the fields:
+
+   | Field | Description |
+   |---|---|
+   | Base URL | The receiver's web control URL, e.g. `https://192.168.1.100:10443` (see below) |
+   | Verify SSL certificate | Leave off for the receiver's self-signed certificate; turn on only behind a reverse proxy with a valid certificate |
+
+The device name and model are read from the receiver automatically.
+
+### Finding the Base URL
+
+| Setup | Base URL |
+|---|---|
+| Direct, HTTPS | `https://192.168.X.X:10443` |
+| Direct, HTTP | `http://192.168.X.X:8080` |
+| Behind a reverse proxy | `https://avr.example.com` |
+
+Open the URL in a browser – you should see the Denon web control page.
+
+### Reconfigure
+
+Change the receiver address (e.g. after its IP changed) with **Reconfigure** (⋮ menu on the integration entry) – entities and history are kept.
+
+## Entities
+
+| Entity | Type | Description | Default |
+|---|---|---|---|
+| Speaker Preset | select | Preset 1 / Preset 2 | ✅ |
+| MultEQ XT32 | select | Reference / L/R Bypass / Flat / Off | ✅ |
+| Dynamic EQ | switch | | ✅ |
+| Dynamic Volume | select | Off / Light / Medium / Heavy | ✅ |
+| Reference Level Offset | select | 0 / 5 / 10 / 15 dB | ✅ |
+| LFC | switch | Audyssey Low Frequency Containment | ✅ |
+| Containment Amount | number | 1–7, adjustable only while LFC is on | ✅ |
+| Volume Scale | select | 0–98 / −79.5 … 18.0 dB | ✅ |
+| Volume Limit | select | Off, −20 … 0 dB | ✅ |
+| Power On Level | select | −80 … +18 dB | ✅ |
+| Mute Level | select | Full / −40 dB / −20 dB | ✅ |
+| Restorer | select | Off / Low / Medium / High | ✅ |
+| Subwoofer Level 1 / 2 | number | −12.0 … +12.0 dB, step 0.5 | ✅ |
+| Auto Lip Sync | switch | | ✅ |
+| Audio Delay | number | 0–999 ms | ✅ |
+| Sound Mode (Quick) | select | Movie / Music / Game / Pure | ✅ |
+| Sound Mode | select | Individual modes, narrowed to the active category | ❌ |
+| Main Zone / Zone 2–4 Power | switch | Named after the AVR's zone names; Zones 3 / 4 unavailable on models without them | ✅ |
+| ECO Mode | select | On / Auto / Off | ✅ |
+| Power On Default | select | Last / On / Auto / Off | ✅ |
+| On Screen Display | select | Always On / Auto / Off | ✅ |
+| Auto Standby Main Zone | select | 60 / 30 / 15 min / Off | ✅ |
+| Auto Standby Zone 2 | select | 8 / 4 / 2 hours / Off | ✅ |
+| Front Display | select | Bright / Dim / Dark / Off | ✅ |
+| Network Control | select | Off / Always On | ✅ |
+| AirPlay | switch | | ✅ |
+| Audio Format | sensor | Diagnostic. e.g. `Dolby Audio - DD`, `Dolby Atmos`, `DTS-HD MA`, `PCM` | ✅ |
+| Audio Category | sensor | Diagnostic. `Dolby`, `DTS`, `PCM`, `Multi-ch PCM`, `Auro-3D`, `HEOS/Streaming`, … | ✅ |
+| Audio Sample Rate | sensor | Diagnostic. e.g. `48 kHz` | ✅ |
+| Video Input / Output Resolution | sensor | Diagnostic. e.g. `4K50`, `1080p60` | ✅ |
+| Video Scaling | sensor | Diagnostic. `Passthrough` / `Upscaling` / `Downscaling` / `TV Audio (ARC)` | ✅ |
+| Sound Mode | sensor | Diagnostic. The receiver's active mode as reported | ✅ |
+| Input Signal Type | sensor | Diagnostic | ✅ |
+| Output Channels (Estimated) | sensor | Diagnostic. Estimated from the source format, sound mode and subwoofer; not reported by the receiver | ❌ |
+| IP Address, MAC Address (Ethernet / Wi-Fi), Connection Type, DHCP | sensor | Diagnostic | ✅ |
+| Physical Connection, Router Access, Internet Access | sensor | Diagnostic. OK / Failed | ✅ |
+
+Diagnostic sensors appear in the collapsed **Diagnostic** section of the device page.
+
+## Data updates
+
+- All entities are refreshed every **30 seconds** in a single poll over HTTP.
+- The Now Playing sensors add one short telnet connection (about 1 second) per poll: four queries, then the socket is closed.
+- Some values are empty while the receiver is in standby; they fill in on the next poll after it is powered on.
+
+## Examples
+
+A Denon-style control panel card is included in [`examples/denon_control_panel.yaml`](examples/denon_control_panel.yaml) (zones, speaker preset, Audyssey, volume, audio, ECO, network). Now Playing cards: [`examples/denon_now_playing_markdown_card.yaml`](examples/denon_now_playing_markdown_card.yaml) and [`examples/denon_now_playing_glance_card.yaml`](examples/denon_now_playing_glance_card.yaml).
+
+To add one: **Overview → ⋮ → Edit dashboard → + Add card → Manual**, paste the YAML, save. The examples use `denon_*` entity ids (e.g. `switch.denon_main_zone_power`); adjust them to yours (**Settings → Devices & services → Denon Advanced Audio → Entities**).
+
+Now Playing quality as a Markdown card:
 
 ```yaml
 type: markdown
@@ -264,130 +147,147 @@ content: >
 
 
   **Video:** {{ states('sensor.denon_video_input_resolution') }}
-   -> {{ states('sensor.denon_video_output_resolution') }}
+   → {{ states('sensor.denon_video_output_resolution') }}
   ({{ states('sensor.denon_video_scaling') }})
 ```
 
-Or an entities card:
+Night mode for movies – set the sound mode first, then Dynamic Volume (order matters, see Troubleshooting):
 
 ```yaml
-type: entities
-title: Now Playing Quality
-entities:
-  - entity: sensor.denon_audio_format
-    name: Audio format
-  - entity: sensor.denon_audio_sample_rate
-    name: Sample rate
-  - entity: sensor.denon_video_input_resolution
-    name: Video input
-  - entity: sensor.denon_video_output_resolution
-    name: Video output
-  - entity: sensor.denon_video_scaling
-    name: Scaling
+actions:
+  - action: select.select_option
+    target:
+      entity_id: select.denon_sound_mode_quick
+    data:
+      option: Movie
+  - action: select.select_option
+    target:
+      entity_id: select.denon_dynamic_volume
+    data:
+      option: Heavy
+    continue_on_error: true
 ```
 
-#### How to use
+## Known limitations
 
-- In Home Assistant, go to your **Overview** dashboard
-- Click the three-dot menu -> **Edit dashboard**
-- Click **+ Add card** -> scroll to the bottom -> **Manual**
-- Paste the YAML from `examples/denon_control_panel.yaml`
-- Save
+- **Containment Amount** is adjustable only while **LFC** is on – the receiver itself greys it out otherwise.
+- **Dynamic Volume / Dynamic EQ** cannot be changed in DIRECT / PURE DIRECT; the integration leaves them unchanged (info log, no error).
+- The update interval is fixed at 30 seconds (no option yet).
+- The receiver accepts only **one telnet connection at a time**. If the built-in `denonavr` integration also uses telnet, the Now Playing sensors occasionally return nothing for a poll (they recover on the next one). Disable telnet in `denonavr` (**Settings → Devices & services → Denon → Configure**) to avoid it.
+- **Sound Mode (Quick)** cannot always tell the category of a mode shared by several categories (Stereo, Dolby Surround, DTS Neural:X, Multi Ch Stereo, Virtual); it then keeps showing the last known category. This memory does not survive a Home Assistant restart. See [Technical details](#technical-details).
+- **DTS Virtual:X** is shown when active but cannot be selected (no working command was found).
+- Zone 3 / Zone 4 switches are unavailable on models without those zones (e.g. the AVR-X3700H has Main Zone and Zone 2 only).
 
-The card uses entity IDs with the `denon_*` prefix (e.g. `switch.denon_main_zone_power`). If your entities have different IDs, update the YAML accordingly -- you can find your entities at **Settings -> Devices & services -> Denon Advanced Audio -> Entities**.
+## Troubleshooting
 
-### How it works
+### Cannot connect
 
-The integration is primarily **HTTP** -- it uses the Denon web control API, the same endpoints the AVR's built-in web UI uses. As of v0.3.0 a small optional telnet query is added purely to read live audio/video format information (which the /ajax/ API does not expose).
+- Open the Base URL in a browser on the Home Assistant host.
+- With HTTPS and the receiver's self-signed certificate, turn **Verify SSL certificate** off.
+- Make sure the receiver is on – the web UI is unavailable in some standby modes.
 
-Benefits:
+### "Did not return a valid Speaker Preset response"
 
-- HTTP calls work over reverse proxies with HTTPS
-- Reuses the Home Assistant shared HTTP client session (HTTP Keep-Alive) to minimize connection handshakes
-- Automatic safety checks: skips setting changes when all zones are off, preventing receiver API lock-ups
-- Telnet is used **read-only**, single-shot, ~1 second per poll (no persistent connection)
-- If telnet is unavailable, the Now Playing sensors simply report unknown while everything else keeps working
+Open `/ajax/speakers/get_config?type=11` on the Base URL in a browser; you should get XML like `<SpeakerPreset>1</SpeakerPreset>`. Very old models may not support this endpoint.
 
-#### Denon endpoints used
+### Some entities show unknown
+
+The receiver returns empty data in some standby modes – power it on and wait one poll (30 s). Check the logs for `denon_advanced_audio` warnings.
+
+### Now Playing sensors show unknown
+
+- Check that port 23 is reachable: `nc -vz <avr-ip> 23`.
+- Temporarily disable the built-in `denonavr` integration to see whether it holds the telnet connection.
+- Power the receiver on – standby disables most telnet responses.
+
+### Dynamic Volume / Dynamic EQ: "Internal Server Error" (HTTP 500)
+
+Fixed in v0.3.16: the receiver answers HTTP 500 to a same-value write and while the setting is greyed out. The integration now skips same-value writes and waits up to 6 s while the sound mode is changing. In automations, set the sound mode first and Dynamic Volume after it.
+
+### Model or device name is wrong
+
+The model comes from **Network → Friendly Name → Default Name** on the receiver, the device name from **Network → Friendly Name → Current Name** (rename it in the receiver's web UI or the Denon app).
+
+### Debug logging
+
+```yaml
+logger:
+  logs:
+    custom_components.denon_advanced_audio: debug
+```
+
+Attach the relevant log lines to an [issue](https://github.com/tadasburovas/Denon-Advanced-Audio/issues).
+
+## Removing the integration
+
+1. **Settings → Devices & services → Denon Advanced Audio → ⋮ → Delete**. The receiver keeps its current settings.
+2. Remove it in **HACS** (or delete `custom_components/denon_advanced_audio`) and restart Home Assistant.
+
+## Technical details
+
+<details>
+<summary>How it works</summary>
+
+The integration uses the Denon web control API over **HTTP(S)** – the same `/ajax/` endpoints as the receiver's built-in web UI – through Home Assistant's shared HTTP session (keep-alive). Telnet (port 23) is used briefly per poll for the Now Playing information, which `/ajax/` does not expose, and for sound modes (`MS<mode>`) and zone power (`ZMON`/`ZMOFF`, `Z2ON`/`Z2OFF`, …).
+
+- HTTP works over reverse proxies with HTTPS.
+- Setting changes are skipped when all zones are off, which prevents receiver API lock-ups.
+- Zone power uses telnet first: the `/ajax/` `Power=1` request is sometimes accepted (HTTP 200) but ignored in standby. HTTP is the fallback. Per-zone commands are used, never `PWON`, so turning on the Main Zone does not also turn on Zone 2.
+- If telnet is unavailable, the Now Playing sensors report unknown while everything else keeps working.
+
+</details>
+
+<details>
+<summary>Endpoints</summary>
 
 | Feature | Endpoint | Payload |
 |---|---|---|
-| Speaker Preset | /ajax/speakers/get_config?type=11 / set_config?type=11 | `<SpeakerPreset>X</SpeakerPreset>` |
-| Restorer | /ajax/audio/get_config?type=5 / set_config?type=5 | `<Restorer>X</Restorer>` |
-| Audio Delay | /ajax/audio/get_config?type=6 / set_config?type=6 | `<AutoLipSync>`, `<Adjust>` |
-| Volume settings | /ajax/audio/get_config?type=7 / set_config?type=7 | `<Scale>`, `<Limit>`, `<PowerOnLevel>`, `<MuteLevel>` |
-| Subwoofer Levels | /ajax/audio/get_config?type=3 / set_config?type=3 | `<SubwooferLevel1>`, `<SubwooferLevel2>` |
-| Audyssey (all) | /ajax/audio/get_config?type=9 / set_config?type=9 | `<MultEQ>`, `<DynamicEQ>`, `<ReferenceLevelOffset>`, `<DynamicVolume>`, `<AudysseyLFC>`, `<Containmentamount>` |
-| Zone Power | /ajax/globals/get_config?type=4 / set_config?type=4 | `<MainZone><Power>X</Power></MainZone>`, `<Zone2><Power>X</Power></Zone2>` |
-| Zone Names | /ajax/globals/get_config?type=6 | `<MainZone>`, `<Zone2>` friendly names |
-| ECO / General | /ajax/general/get_config?type=3 / set_config?type=3 | `<Mode>`, `<PowerOnDefault>`, `<OnScreenDisplay>`, `<AutoStandby>` |
-| Front Display | /ajax/general/get_config?type=10 / set_config?type=10 | `<Dimmer>X</Dimmer>` |
-| Network Control | /ajax/network/get_config?type=5 / set_config?type=5 | `<Control>X</Control>` |
-| Network Information | /ajax/network/get_config?type=2 | IP, MAC (Ethernet/Wi-Fi), Connection, DHCP |
-| Network Diagnostics | /ajax/network/get_config?type=7 | Physical Connection, Router Access, Internet Access |
-| Device Info | /ajax/network/get_config?type=6 | `<DefaultName>`, `<CurrentName>` |
-| AirPlay | /ajax/network/get_config?type=9 / set_config?type=9 | `<AirPlay><Value>X</Value></AirPlay>` |
+| Speaker Preset | `/ajax/speakers/get_config?type=11` / `set_config?type=11` | `<SpeakerPreset>X</SpeakerPreset>` |
+| Restorer | `/ajax/audio/get_config?type=5` / `set_config?type=5` | `<Restorer>X</Restorer>` |
+| Audio Delay | `/ajax/audio/get_config?type=6` / `set_config?type=6` | `<AutoLipSync>`, `<Adjust>` |
+| Volume settings | `/ajax/audio/get_config?type=7` / `set_config?type=7` | `<Scale>`, `<Limit>`, `<PowerOnLevel>`, `<MuteLevel>` |
+| Subwoofer Levels | `/ajax/audio/get_config?type=3` / `set_config?type=3` | `<SubwooferLevel1>`, `<SubwooferLevel2>` |
+| Audyssey | `/ajax/audio/get_config?type=9` / `set_config?type=9` | `<MultEQ>`, `<DynamicEQ>`, `<ReferenceLevelOffset>`, `<DynamicVolume>`, `<AudysseyLFC>`, `<Containmentamount>` |
+| Zone Power | `/ajax/globals/get_config?type=4` / `set_config?type=4` | `<MainZone><Power>X</Power></MainZone>`, `<Zone2><Power>X</Power></Zone2>` |
+| Zone Names | `/ajax/globals/get_config?type=6` | `<MainZone>`, `<Zone2>` friendly names |
+| ECO / General | `/ajax/general/get_config?type=3` / `set_config?type=3` | `<Mode>`, `<PowerOnDefault>`, `<OnScreenDisplay>`, `<AutoStandby>` |
+| Front Display | `/ajax/general/get_config?type=10` / `set_config?type=10` | `<Dimmer>X</Dimmer>` |
+| Network Control | `/ajax/network/get_config?type=5` / `set_config?type=5` | `<Control>X</Control>` |
+| Network Information | `/ajax/network/get_config?type=2` | IP, MAC (Ethernet / Wi-Fi), connection, DHCP |
+| Network Diagnostics | `/ajax/network/get_config?type=7` | Physical connection, router access, internet access |
+| Device Info | `/ajax/network/get_config?type=6` | `<DefaultName>`, `<CurrentName>` |
+| AirPlay | `/ajax/network/get_config?type=9` / `set_config?type=9` | `<AirPlay><Value>X</Value></AirPlay>` |
 | Now Playing (telnet :23) | ASCII commands terminated with `\r` | `SSINFAISSIG ?`, `SSINFAISFSV ?`, `SSINFSIGRES ?`, `SYSDA ?` |
 
-#### Value encodings
+Value encodings:
 
-- **Volume Limit / Power On Level** -- dB + 80 (e.g. -52 dB = 28, 0 dB = 80, +18 dB = 98)
-- **Subwoofer Level 1 / 2** -- dB x 10 (e.g. -1.5 dB = -15, +3.0 dB = 30)
-- **Zone Power** -- 1 = On, 3 = Off (the same values the Denon UI shows as green/red icons)
-- **Boolean settings** -- Denon convention: 1 = On, 2 = Off
-- **Audio Signal Category (`SSINFAISSIG`)** -- 2-char hex code (01 = Analog, 02 = PCM, 03 = Dolby, 04 = DTS, 05 = MPEG, 06 = AAC, 07 = Multi-ch PCM, 08 = Auro-3D, 09 = HEOS)
-- **Video Resolution (`SSINFSIGRES`)** -- compact tokens like `4K50`, `1080p60`, `---` (no signal)
+- **Volume Limit / Power On Level** – dB + 80 (−52 dB = 28, 0 dB = 80, +18 dB = 98)
+- **Subwoofer Level 1 / 2** – dB × 10 (−1.5 dB = −15, +3.0 dB = 30)
+- **Zone Power** – 1 = On, 3 = Off
+- **Boolean settings** – 1 = On, 2 = Off
+- **Audio signal category (`SSINFAISSIG`)** – 2-character hex: 01 Analog, 02 PCM, 03 Dolby, 04 DTS, 05 MPEG, 06 AAC, 07 Multi-ch PCM, 08 Auro-3D, 09 HEOS
+- **Video resolution (`SSINFSIGRES`)** – tokens like `4K50`, `1080p60`, `---` (no signal)
 
-### Troubleshooting
+</details>
 
-#### "Cannot connect"
-- Verify the Base URL is reachable from a browser on the Home Assistant host
-- If using HTTPS with a self-signed certificate, uncheck **Verify SSL certificate**
-- Check that the AVR is powered on (the Denon web UI is unavailable in some standby modes)
+<details>
+<summary>Sound mode logic</summary>
 
-#### "Connected, but Denon did not return a valid Speaker Preset response"
-- Confirm you can open `/ajax/speakers/get_config?type=11` in a browser and get an XML response like `<SpeakerPreset>1</SpeakerPreset>`
-- Some very old Denon models may not support this endpoint
+Both sound mode entities are set via telnet (`MS<mode>`). The mode list and grouping were verified on an AVR-X3700H against its own Sound Mode UI, which groups modes into Movie, Music, Game and Pure. Movie / Music / Game share a common pool of modes plus 1–3 exclusive to each; Pure has its own three (Direct, Pure Direct, Auto).
 
-#### Some entities show unknown
-- The AVR may return empty XML in certain standby modes -- power the AVR on and wait one poll cycle (30 s)
-- Check Home Assistant logs for `denon_advanced_audio` warnings
+- **Sound Mode (Quick)** – for Movie / Music / Game the receiver jumps to the mode last used in that category. Pure has no category command (`MSPURE` is a no-op), so the integration remembers which of Direct / Pure Direct / Auto you last used and sends that (Pure Direct if nothing is remembered yet).
+- **Auto** is not a fixed state: it resolves to whatever processing fits the content (Auto with PCM reads back as "Dolby Audio - Dolby Surround"). Selecting it explicitly is the only way the integration can learn you use it.
+- The category shown is certain only when the active mode belongs to one category (e.g. Mono Movie → Movie, Direct → Pure). For modes reachable from several categories (Stereo, Dolby Surround, DTS Neural:X, Multi Ch Stereo, Virtual) the receiver does not say which produced them, so the last picked or inferred category is kept. This memory and the remembered Pure submode are lost on restart and can go stale after mode changes made outside Home Assistant; they re-sync when an unambiguous mode is seen.
+- **Sound Mode** (disabled by default) offers the modes of the active category when it is known, otherwise the shared Movie / Music / Game modes.
 
-#### Now Playing sensors show unknown
-- Confirm TCP port 23 is reachable from Home Assistant: `nc -vz <avr-ip> 23`
-- If the built-in `denonavr` HA integration is also enabled with telnet, temporarily disable it to test whether it is holding the socket
-- Standby mode disables most telnet responses -- power the AVR on
+</details>
 
-#### Containment Amount is not adjustable
-That is by design. **Containment Amount is only adjustable when Audyssey LFC is On.** Turn on the LFC switch first -- the Containment Amount entity will then become available. When LFC is off, the AVR itself greys the field out.
+## Changelog
 
-#### Dynamic Volume / Dynamic EQ: "Internal Server Error" (HTTP 500) in older versions
-The receiver answers HTTP 500 when Dynamic Volume or Dynamic EQ is set to the value it already has, and while the setting is greyed out (DIRECT / PURE DIRECT, or for a moment while the sound mode is changing). Since v0.3.16 the integration reads the live value first and sends nothing if it already matches, waits up to 6 s while the setting is greyed out, and leaves it unchanged (info log, no error) if it stays greyed out, as in DIRECT. Set the sound mode first and Dynamic Volume after it; the order within one automation is enough.
+See [GitHub Releases](https://github.com/tadasburovas/Denon-Advanced-Audio/releases).
 
-#### Zone 3 or Zone 4 power switch shows as unavailable
-That's expected if your AVR model doesn't support those zones (like the AVR-X3700H, which only has Main Zone and Zone 2). The switches will automatically become available on models that expose Zone 3 / Zone 4.
+## License
 
-#### Diagnostic sensors are hidden
-The network and Now Playing sensors use HA's Diagnostic category -- they appear in a collapsed **Diagnostic** section at the bottom of the device page. Click to expand.
+[MIT](LICENSE)
 
-#### Model or device name is wrong
-- Model comes from **Network -> Friendly Name -> Default Name** on the AVR
-- Device name comes from **Network -> Friendly Name -> Current Name** (the one you can rename in the AVR web UI or Denon app)
-
-### Version history
-
-- **v0.3.16** -- Audyssey settings no longer fail with HTTP 500: the live value is read first and nothing is sent if it already matches (the receiver rejects same-value writes for Dynamic Volume and Dynamic EQ), a greyed-out setting is waited for up to 6 s (sound mode still changing) and left alone in DIRECT / PURE DIRECT. Any error from the receiver is now raised as a Home Assistant error, so `continue_on_error: true` in automations works (before, a raw HTTP error stopped the whole automation).
-- **v0.3.15** -- Added **Reconfigure**: change the receiver address (e.g. after its IP changed) from the integration menu without deleting it, so entities and history are kept.
-- **v0.3.14** -- Repository moved to `tadasburovas/Denon-Advanced-Audio` (GitHub account rename); manifest links and codeowner updated. No functional changes.
-
-### License
-
-MIT -- see LICENSE
-
-### Credits
-
-- Inspired by the https://github.com/ol-iver/denonavr Python library
-- Reverse-engineered from the Denon AVR-X3700H web control interface
-
-
-
+Inspired by the [denonavr](https://github.com/ol-iver/denonavr) Python library; reverse-engineered from the Denon AVR-X3700H web control interface.

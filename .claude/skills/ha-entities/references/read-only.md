@@ -7,7 +7,7 @@ XSensorEntityDescription(
     translation_key="power",
     device_class=SensorDeviceClass.POWER,
     native_unit_of_measurement=UnitOfPower.WATT,
-    state_class=SensorStateClass.MEASUREMENT,  # TOTAL_INCREASING for meters
+    state_class=SensorStateClass.MEASUREMENT,       # TOTAL_INCREASING for meters
     suggested_display_precision=0,
     value_fn=lambda d: d.get("power"),
 )
@@ -23,14 +23,11 @@ XSensorEntityDescription(
 class XBinarySensorEntityDescription(BinarySensorEntityDescription):
     value_fn: Callable[[dict[str, Any]], bool | None]
 
-
 class XBinarySensor(XEntity, BinarySensorEntity):
     entity_description: XBinarySensorEntityDescription
-
     def __init__(self, coordinator, description):
         super().__init__(coordinator, description.key)
         self.entity_description = description
-
     @property
     def is_on(self) -> bool | None:
         return self.entity_description.value_fn(self.coordinator.data)

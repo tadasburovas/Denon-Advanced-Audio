@@ -10,11 +10,8 @@ async def _async_write(self, func, *args) -> None:
     except XError as err:
         raise HomeAssistantError(
             translation_domain=DOMAIN,
-            translation_key="command_failed",  # exists in strings.json exceptions
-            translation_placeholders={
-                "name": self.coordinator.config_entry.title,
-                "error": str(err),
-            },
+            translation_key="command_failed",          # exists in strings.json exceptions
+            translation_placeholders={"name": self.coordinator.config_entry.title, "error": str(err)},
         ) from err
     await self.coordinator.async_request_refresh()
 ```
@@ -31,21 +28,13 @@ class XSwitchEntityDescription(SwitchEntityDescription):
     value_fn: Callable[[dict[str, Any]], bool | None]
     set_fn: Callable[[XClient, bool], Awaitable[Any]]
 
-
 class XSwitch(XEntity, SwitchEntity):
     @property
-    def is_on(self):
-        return self.entity_description.value_fn(self.coordinator.data)
-
-    async def async_turn_on(self, **kwargs):
-        await self._set(True)
-
-    async def async_turn_off(self, **kwargs):
-        await self._set(False)
-
+    def is_on(self): return self.entity_description.value_fn(self.coordinator.data)
+    async def async_turn_on(self, **kwargs): await self._set(True)
+    async def async_turn_off(self, **kwargs): await self._set(False)
     async def _set(self, on: bool):
-        if self.is_on is on:
-            return
+        if self.is_on is on: return
         await self._async_write(self.entity_description.set_fn, self.coordinator.client, on)
 ```
 Config-type switches: `entity_category=EntityCategory.CONFIG`.
