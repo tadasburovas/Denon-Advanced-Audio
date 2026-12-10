@@ -3,7 +3,6 @@ from __future__ import annotations
 import logging
 
 import voluptuous as vol
-
 from homeassistant import config_entries
 
 from .api import DenonAdvancedAudioApi
@@ -25,9 +24,7 @@ class DenonAdvancedAudioConfigFlow(
 
     VERSION = 1
 
-    async def _async_validate(
-        self, base_url: str, verify_ssl: bool
-    ) -> str | None:
+    async def _async_validate(self, base_url: str, verify_ssl: bool) -> str | None:
         """Probe the AVR. Return an error key, or None if the receiver is valid."""
         from homeassistant.helpers.aiohttp_client import async_get_clientsession
 

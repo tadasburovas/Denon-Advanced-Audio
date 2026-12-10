@@ -1,4 +1,5 @@
 """Telnet client for Denon AVR now-playing info (port 23)."""
+
 from __future__ import annotations
 
 import asyncio
@@ -29,24 +30,33 @@ AUDIO_CATEGORY = {
 
 VIDEO_RES_NORMALIZED = {
     "---": NO_SIGNAL,
-    "480p60": "480p60", "576p50": "576p50",
-    "720p50": "720p50", "720p60": "720p60",
-    "1080p24": "1080p24", "1080p50": "1080p50", "1080p60": "1080p60",
-    "4K24": "2160p24", "4K25": "2160p25", "4K30": "2160p30",
-    "4K50": "2160p50", "4K60": "2160p60",
-    "8K30": "4320p30", "8K50": "4320p50", "8K60": "4320p60",
+    "480p60": "480p60",
+    "576p50": "576p50",
+    "720p50": "720p50",
+    "720p60": "720p60",
+    "1080p24": "1080p24",
+    "1080p50": "1080p50",
+    "1080p60": "1080p60",
+    "4K24": "2160p24",
+    "4K25": "2160p25",
+    "4K30": "2160p30",
+    "4K50": "2160p50",
+    "4K60": "2160p60",
+    "8K30": "4320p30",
+    "8K50": "4320p50",
+    "8K60": "4320p60",
 }
 
 SD_MAP = {
-    "AUTO":     "Auto",
-    "HDMI":     "HDMI",
-    "DIGITAL":  "Digital (Coax/Opt)",
-    "ANALOG":   "Analog",
-    "EXT.IN":   "7.1 External",
-    "NO":       "No signal",
-    "ARC":      "ARC",
-    "EARC":     "eARC",
-    "7.1IN":    "7.1 Discrete",
+    "AUTO": "Auto",
+    "HDMI": "HDMI",
+    "DIGITAL": "Digital (Coax/Opt)",
+    "ANALOG": "Analog",
+    "EXT.IN": "7.1 External",
+    "NO": "No signal",
+    "ARC": "ARC",
+    "EARC": "eARC",
+    "7.1IN": "7.1 Discrete",
 }
 
 
@@ -97,14 +107,12 @@ class DenonTelnetClient:
                 asyncio.open_connection(self.host, self.port),
                 timeout=self.timeout,
             )
-        except (asyncio.TimeoutError, OSError) as err:
-            _LOGGER.debug("Telnet connect to %s:%s failed: %s",
-                          self.host, self.port, err)
+        except (TimeoutError, OSError) as err:
+            _LOGGER.debug("Telnet connect to %s:%s failed: %s", self.host, self.port, err)
             return result
 
         try:
-            cmds = ("MS?\rSSINFAISSIG ?\rSSINFAISFSV ?\r"
-                    "SSINFSIGRES ?\rSYSDA ?\rSD?\r")
+            cmds = "MS?\rSSINFAISSIG ?\rSSINFAISFSV ?\rSSINFSIGRES ?\rSYSDA ?\rSD?\r"
             writer.write(cmds.encode("ascii"))
             await writer.drain()
 
@@ -117,7 +125,7 @@ class DenonTelnetClient:
                     if not chunk:
                         break
                     buf.extend(chunk)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     if buf:
                         break
                     continue
@@ -136,17 +144,13 @@ class DenonTelnetClient:
             if not line:
                 continue
             if line.startswith("SSINFAISSIG "):
-                code = line[len("SSINFAISSIG "):].strip()
+                code = line[len("SSINFAISSIG ") :].strip()
                 result["audio_signal_code"] = code
-                result["audio_category"] = AUDIO_CATEGORY.get(
-                    code, f"Unknown ({code})"
-                )
+                result["audio_category"] = AUDIO_CATEGORY.get(code, f"Unknown ({code})")
             elif line.startswith("SSINFAISFSV "):
-                result["audio_sample_rate"] = _normalize_rate(
-                    line[len("SSINFAISFSV "):]
-                )
+                result["audio_sample_rate"] = _normalize_rate(line[len("SSINFAISFSV ") :])
             elif line.startswith("SSINFSIGRES "):
-                payload = line[len("SSINFSIGRES "):].strip()
+                payload = line[len("SSINFSIGRES ") :].strip()
                 if payload and payload[0] in ("I", "O"):
                     side = payload[0]
                     res = payload[1:].strip()
@@ -159,9 +163,12 @@ class DenonTelnetClient:
                     else:
                         result["video_output_res"] = norm
             elif line.startswith("SYSDA "):
-                result["audio_format_raw"] = line[len("SYSDA "):].strip()
-            elif (line.startswith("MS") and len(line) > 2
-                    and not line.startswith(("MSQUICK", "MSSMART"))):
+                result["audio_format_raw"] = line[len("SYSDA ") :].strip()
+            elif (
+                line.startswith("MS")
+                and len(line) > 2
+                and not line.startswith(("MSQUICK", "MSSMART"))
+            ):
                 result["sound_mode"] = line[2:].strip()
             elif line.startswith("SD") and len(line) > 2:
                 payload = line[2:].strip()

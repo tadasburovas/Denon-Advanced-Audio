@@ -14,12 +14,15 @@ _LOGGER = logging.getLogger(__name__)
 
 
 class DenonAdvancedAudioApi:
-    def __init__(self, base_url: str, verify_ssl: bool, session: aiohttp.ClientSession | None = None) -> None:
+    def __init__(
+        self, base_url: str, verify_ssl: bool, session: aiohttp.ClientSession | None = None
+    ) -> None:
         self.base_url = base_url.rstrip("/")
         self.verify_ssl = verify_ssl
         self.session = session
 
         self._telnet = DenonTelnetClient(extract_host(base_url))
+
     def _ssl_context(self) -> bool:
         return True if self.verify_ssl else False
 
@@ -48,7 +51,9 @@ class DenonAdvancedAudioApi:
                 "Turn on the receiver (or a zone) and try again."
             )
 
-    async def _ajax_set(self, path: str, xml_type: int, xml_payload: str, *, check_power: bool = True) -> None:
+    async def _ajax_set(
+        self, path: str, xml_type: int, xml_payload: str, *, check_power: bool = True
+    ) -> None:
         if check_power:
             await self._require_zone_powered("change this setting")
 
@@ -62,7 +67,7 @@ class DenonAdvancedAudioApi:
             raise HomeAssistantError(
                 f"The receiver rejected the setting {xml_payload} (HTTP {err.status})"
             ) from err
-        except (aiohttp.ClientError, asyncio.TimeoutError) as err:
+        except (TimeoutError, aiohttp.ClientError) as err:
             raise HomeAssistantError(f"Could not reach the receiver: {err}") from err
         await asyncio.sleep(0.3)
 
@@ -95,7 +100,12 @@ class DenonAdvancedAudioApi:
             if loop.time() >= deadline:
                 _LOGGER.info(
                     "Audyssey %s is not adjustable in the current sound mode (gray=%s, e.g. DIRECT); "
-                    "left at %s instead of %s", tag, gray, current, value)
+                    "left at %s instead of %s",
+                    tag,
+                    gray,
+                    current,
+                    value,
+                )
                 return
             await asyncio.sleep(self.AUDYSSEY_POLL_S)
         try:
@@ -110,9 +120,8 @@ class DenonAdvancedAudioApi:
     async def _ajax_get_safe(self, path: str, xml_type: int) -> str:
         try:
             return await self._ajax_get(path, xml_type)
-        except (aiohttp.ClientError, asyncio.TimeoutError) as err:
+        except (TimeoutError, aiohttp.ClientError) as err:
             raise HomeAssistantError(f"Could not read the receiver settings: {err}") from err
-
 
     def _extract(self, text: str, tag: str):
         m = re.search(rf"<{tag}[^>]*>([^<]*)</{tag}>", text)
@@ -242,13 +251,17 @@ class DenonAdvancedAudioApi:
             url = f"{self.base_url}/ajax/globals/get_config?type=4"
             text = await self._http_get_text(url)
             m = re.search(r"<MainZone[^>]*>\s*<Power[^>]*>([^<]+)</Power>", text)
-            if m: result["main"] = m.group(1)
+            if m:
+                result["main"] = m.group(1)
             m = re.search(r"<Zone2[^>]*>\s*<Power[^>]*>([^<]+)</Power>", text)
-            if m: result["zone2"] = m.group(1)
+            if m:
+                result["zone2"] = m.group(1)
             m = re.search(r"<Zone3[^>]*>\s*<Power[^>]*>([^<]+)</Power>", text)
-            if m: result["zone3"] = m.group(1)
+            if m:
+                result["zone3"] = m.group(1)
             m = re.search(r"<Zone4[^>]*>\s*<Power[^>]*>([^<]+)</Power>", text)
-            if m: result["zone4"] = m.group(1)
+            if m:
+                result["zone4"] = m.group(1)
         except Exception:
             pass
         return result
@@ -259,13 +272,17 @@ class DenonAdvancedAudioApi:
             url = f"{self.base_url}/ajax/globals/get_config?type=6"
             text = await self._http_get_text(url)
             m = re.search(r"<MainZone[^>]*>([^<]*)</MainZone>", text)
-            if m and m.group(1).strip(): result["main"] = m.group(1).strip()
+            if m and m.group(1).strip():
+                result["main"] = m.group(1).strip()
             m = re.search(r"<Zone2[^>]*>([^<]*)</Zone2>", text)
-            if m and m.group(1).strip(): result["zone2"] = m.group(1).strip()
+            if m and m.group(1).strip():
+                result["zone2"] = m.group(1).strip()
             m = re.search(r"<Zone3[^>]*>([^<]*)</Zone3>", text)
-            if m and m.group(1).strip(): result["zone3"] = m.group(1).strip()
+            if m and m.group(1).strip():
+                result["zone3"] = m.group(1).strip()
             m = re.search(r"<Zone4[^>]*>([^<]*)</Zone4>", text)
-            if m and m.group(1).strip(): result["zone4"] = m.group(1).strip()
+            if m and m.group(1).strip():
+                result["zone4"] = m.group(1).strip()
         except Exception:
             pass
         return result
@@ -279,7 +296,11 @@ class DenonAdvancedAudioApi:
         await asyncio.sleep(0.3)
 
     _ZONE_KEY_TO_RESULT = {"MainZone": "main", "Zone2": "zone2", "Zone3": "zone3", "Zone4": "zone4"}
-    _TELNET_ZONE_POWER = {"MainZone": ("ZMON", "ZMOFF"), "Zone2": ("Z2ON", "Z2OFF"), "Zone3": ("Z3ON", "Z3OFF")}
+    _TELNET_ZONE_POWER = {
+        "MainZone": ("ZMON", "ZMOFF"),
+        "Zone2": ("Z2ON", "Z2OFF"),
+        "Zone3": ("Z3ON", "Z3OFF"),
+    }
 
     async def async_wait_zone_power(self, zone_key: str, on: bool, timeout: float = 3.0) -> bool:
         """Poll the zone power over HTTP until it reaches the wanted state (True) or the timeout passes (False)."""
@@ -309,8 +330,13 @@ class DenonAdvancedAudioApi:
             return False
 
     async def async_get_eco_config(self) -> dict:
-        result = {"mode": None, "power_on_default": None, "on_screen_display": None,
-                  "auto_standby_main": None, "auto_standby_zone2": None}
+        result = {
+            "mode": None,
+            "power_on_default": None,
+            "on_screen_display": None,
+            "auto_standby_main": None,
+            "auto_standby_zone2": None,
+        }
         try:
             text = await self._ajax_get("general", 3)
             result["mode"] = self._extract(text, "Mode")
@@ -320,9 +346,11 @@ class DenonAdvancedAudioApi:
             if m:
                 inner = m.group(1)
                 mm = re.search(r"<MainZone[^>]*>([^<]+)</MainZone>", inner)
-                if mm: result["auto_standby_main"] = mm.group(1)
+                if mm:
+                    result["auto_standby_main"] = mm.group(1)
                 mz = re.search(r"<Zone2[^>]*>([^<]+)</Zone2>", inner)
-                if mz: result["auto_standby_zone2"] = mz.group(1)
+                if mz:
+                    result["auto_standby_zone2"] = mz.group(1)
         except Exception:
             pass
         return result
@@ -337,7 +365,9 @@ class DenonAdvancedAudioApi:
         await self._ajax_set("general", 3, f"<OnScreenDisplay>{value}</OnScreenDisplay>")
 
     async def async_set_auto_standby_main(self, value: str):
-        await self._ajax_set("general", 3, f"<AutoStandby><MainZone>{value}</MainZone></AutoStandby>")
+        await self._ajax_set(
+            "general", 3, f"<AutoStandby><MainZone>{value}</MainZone></AutoStandby>"
+        )
 
     async def async_set_auto_standby_zone2(self, value: str):
         await self._ajax_set("general", 3, f"<AutoStandby><Zone2>{value}</Zone2></AutoStandby>")
@@ -350,7 +380,13 @@ class DenonAdvancedAudioApi:
         await self._ajax_set("general", 10, f"<Dimmer>{value}</Dimmer>")
 
     async def async_get_network_info(self) -> dict:
-        result = {"ip_address": None, "mac_ethernet": None, "mac_wifi": None, "connection": None, "dhcp": None}
+        result = {
+            "ip_address": None,
+            "mac_ethernet": None,
+            "mac_wifi": None,
+            "connection": None,
+            "dhcp": None,
+        }
         try:
             text = await self._ajax_get("network", 2)
             result["ip_address"] = self._extract(text, "IPAddress")
@@ -360,9 +396,11 @@ class DenonAdvancedAudioApi:
             if m:
                 inner = m.group(1)
                 me = re.search(r"<Ethernet[^>]*>([^<]+)</Ethernet>", inner)
-                if me: result["mac_ethernet"] = me.group(1)
+                if me:
+                    result["mac_ethernet"] = me.group(1)
                 mw = re.search(r"<WiFi[^>]*>([^<]+)</WiFi>", inner)
-                if mw: result["mac_wifi"] = mw.group(1)
+                if mw:
+                    result["mac_wifi"] = mw.group(1)
         except Exception:
             pass
         return result
@@ -401,11 +439,12 @@ class DenonAdvancedAudioApi:
             if mac:
                 mac = mac.strip().lower()
                 if len(mac) == 12:
-                    mac = ":".join(mac[i:i+2] for i in range(0, 12, 2))
+                    mac = ":".join(mac[i : i + 2] for i in range(0, 12, 2))
                 result["mac"] = mac
         except Exception:
             pass
         return result
+
     async def async_get_now_playing(self) -> dict:
         return await self._telnet.async_query_now_playing()
 
@@ -413,35 +452,59 @@ class DenonAdvancedAudioApi:
         await self._require_zone_powered("change sound mode")
         try:
             await self._telnet.async_send_command(f"MS{mode}")
-        except (asyncio.TimeoutError, OSError) as err:
+        except (TimeoutError, OSError) as err:
             raise HomeAssistantError(f"Failed to set sound mode: {err}") from err
         await asyncio.sleep(0.3)
 
     async def async_get_all(self) -> dict:
         data = {
-            "speaker_preset": None, "restorer": None,
-            "network_control": None, "airplay": None,
-            "volume_scale": None, "volume_limit": None,
-            "volume_power_on_level": None, "volume_mute_level": None,
-            "subwoofer_level_1": None, "subwoofer_level_2": None,
-            "multeq": None, "lrbypass": None,
-            "dynamic_eq": None, "dynamic_volume": None,
-            "reference_level_offset": None, "lfc": None,
-            "containment_amount": None, "containment_amount_enabled": False,
-            "auto_lip_sync": None, "audio_delay_adjust": None,
-            "zone_power_main": None, "zone_power_zone2": None,
-            "zone_power_zone3": None, "zone_power_zone4": None,
+            "speaker_preset": None,
+            "restorer": None,
+            "network_control": None,
+            "airplay": None,
+            "volume_scale": None,
+            "volume_limit": None,
+            "volume_power_on_level": None,
+            "volume_mute_level": None,
+            "subwoofer_level_1": None,
+            "subwoofer_level_2": None,
+            "multeq": None,
+            "lrbypass": None,
+            "dynamic_eq": None,
+            "dynamic_volume": None,
+            "reference_level_offset": None,
+            "lfc": None,
+            "containment_amount": None,
+            "containment_amount_enabled": False,
+            "auto_lip_sync": None,
+            "audio_delay_adjust": None,
+            "zone_power_main": None,
+            "zone_power_zone2": None,
+            "zone_power_zone3": None,
+            "zone_power_zone4": None,
             "zone_names": {"main": None, "zone2": None, "zone3": None, "zone4": None},
-            "eco_mode": None, "eco_power_on_default": None, "eco_on_screen_display": None,
-            "eco_auto_standby_main": None, "eco_auto_standby_zone2": None,
+            "eco_mode": None,
+            "eco_power_on_default": None,
+            "eco_on_screen_display": None,
+            "eco_auto_standby_main": None,
+            "eco_auto_standby_zone2": None,
             "front_display_dimmer": None,
-            "network_ip": None, "network_mac_ethernet": None, "network_mac_wifi": None,
-            "network_connection": None, "network_dhcp": None,
-            "diag_physical": None, "diag_router": None, "diag_internet": None,
-            "audio_format_raw": None, "audio_signal_code": None,
-            "audio_category": None, "audio_sample_rate": None,
-            "video_input_res": None, "video_output_res": None,
-            "sound_mode": None, "input_signal_type": None,
+            "network_ip": None,
+            "network_mac_ethernet": None,
+            "network_mac_wifi": None,
+            "network_connection": None,
+            "network_dhcp": None,
+            "diag_physical": None,
+            "diag_router": None,
+            "diag_internet": None,
+            "audio_format_raw": None,
+            "audio_signal_code": None,
+            "audio_category": None,
+            "audio_sample_rate": None,
+            "video_input_res": None,
+            "video_output_res": None,
+            "sound_mode": None,
+            "input_signal_type": None,
         }
 
         sem = asyncio.Semaphore(4)
@@ -558,7 +621,4 @@ class DenonAdvancedAudioApi:
             data["sound_mode"] = np.get("sound_mode")
             data["input_signal_type"] = np.get("input_signal_type")
 
-
         return data
-
-

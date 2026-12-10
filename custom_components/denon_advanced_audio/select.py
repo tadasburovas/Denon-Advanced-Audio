@@ -3,7 +3,6 @@ from __future__ import annotations
 from homeassistant.components.select import SelectEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN
@@ -212,28 +211,32 @@ def _value_to_db_option(value, include_off: bool):
     return f"+{db}dB" if db > 0 else f"{db}dB"
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
+async def async_setup_entry(
+    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+) -> None:
     coord = hass.data[DOMAIN][entry.entry_id]["coordinator"]
-    async_add_entities([
-        DenonSpeakerPresetSelect(coord, entry.entry_id),
-        DenonRestorerSelect(coord, entry.entry_id),
-        DenonDynamicVolumeSelect(coord, entry.entry_id),
-        DenonReferenceLevelOffsetSelect(coord, entry.entry_id),
-        DenonVolumeScaleSelect(coord, entry.entry_id),
-        DenonVolumeLimitSelect(coord, entry.entry_id),
-        DenonPowerOnLevelSelect(coord, entry.entry_id),
-        DenonMuteLevelSelect(coord, entry.entry_id),
-        DenonNetworkControlSelect(coord, entry.entry_id),
-        DenonMultEQSelect(coord, entry.entry_id),
-        DenonEcoModeSelect(coord, entry.entry_id),
-        DenonPowerOnDefaultSelect(coord, entry.entry_id),
-        DenonOnScreenDisplaySelect(coord, entry.entry_id),
-        DenonAutoStandbyMainSelect(coord, entry.entry_id),
-        DenonAutoStandbyZone2Select(coord, entry.entry_id),
-        DenonFrontDisplayDimmerSelect(coord, entry.entry_id),
-        DenonSoundModeQuickSelect(coord, entry.entry_id),
-        DenonSoundModeSelect(coord, entry.entry_id),
-    ])
+    async_add_entities(
+        [
+            DenonSpeakerPresetSelect(coord, entry.entry_id),
+            DenonRestorerSelect(coord, entry.entry_id),
+            DenonDynamicVolumeSelect(coord, entry.entry_id),
+            DenonReferenceLevelOffsetSelect(coord, entry.entry_id),
+            DenonVolumeScaleSelect(coord, entry.entry_id),
+            DenonVolumeLimitSelect(coord, entry.entry_id),
+            DenonPowerOnLevelSelect(coord, entry.entry_id),
+            DenonMuteLevelSelect(coord, entry.entry_id),
+            DenonNetworkControlSelect(coord, entry.entry_id),
+            DenonMultEQSelect(coord, entry.entry_id),
+            DenonEcoModeSelect(coord, entry.entry_id),
+            DenonPowerOnDefaultSelect(coord, entry.entry_id),
+            DenonOnScreenDisplaySelect(coord, entry.entry_id),
+            DenonAutoStandbyMainSelect(coord, entry.entry_id),
+            DenonAutoStandbyZone2Select(coord, entry.entry_id),
+            DenonFrontDisplayDimmerSelect(coord, entry.entry_id),
+            DenonSoundModeQuickSelect(coord, entry.entry_id),
+            DenonSoundModeSelect(coord, entry.entry_id),
+        ]
+    )
 
 
 class DenonSpeakerPresetSelect(DenonBaseEntity, SelectEntity):
@@ -367,7 +370,9 @@ class DenonPowerOnLevelSelect(DenonBaseEntity, SelectEntity):
 
     @property
     def current_option(self):
-        return _value_to_db_option(self.coordinator.data.get("volume_power_on_level"), include_off=False)
+        return _value_to_db_option(
+            self.coordinator.data.get("volume_power_on_level"), include_off=False
+        )
 
     async def async_select_option(self, option):
         v = _db_option_to_value(option)

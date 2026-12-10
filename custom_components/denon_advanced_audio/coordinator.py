@@ -28,7 +28,9 @@ class DenonAdvancedAudioCoordinator(DataUpdateCoordinator):
         # instead. Not persisted across restarts.
         self.last_pure_submode: str | None = None
         super().__init__(
-            hass, _LOGGER, name=DOMAIN,
+            hass,
+            _LOGGER,
+            name=DOMAIN,
             update_interval=timedelta(seconds=DEFAULT_SCAN_INTERVAL),
         )
 

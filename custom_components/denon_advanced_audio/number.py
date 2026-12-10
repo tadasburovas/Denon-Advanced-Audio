@@ -9,14 +9,18 @@ from .const import DOMAIN
 from .entity import DenonBaseEntity
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
+async def async_setup_entry(
+    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+) -> None:
     coord = hass.data[DOMAIN][entry.entry_id]["coordinator"]
-    async_add_entities([
-        DenonSubwooferLevel1(coord, entry.entry_id),
-        DenonSubwooferLevel2(coord, entry.entry_id),
-        DenonAudioDelayAdjust(coord, entry.entry_id),
-        DenonContainmentAmount(coord, entry.entry_id),
-    ])
+    async_add_entities(
+        [
+            DenonSubwooferLevel1(coord, entry.entry_id),
+            DenonSubwooferLevel2(coord, entry.entry_id),
+            DenonAudioDelayAdjust(coord, entry.entry_id),
+            DenonContainmentAmount(coord, entry.entry_id),
+        ]
+    )
 
 
 class _DenonSubwooferBase(DenonBaseEntity, NumberEntity):
@@ -112,7 +116,9 @@ class DenonContainmentAmount(DenonBaseEntity, NumberEntity):
     @property
     def available(self) -> bool:
         base_available = super().available if hasattr(super(), "available") else True
-        return bool(base_available) and bool(self.coordinator.data.get("containment_amount_enabled"))
+        return bool(base_available) and bool(
+            self.coordinator.data.get("containment_amount_enabled")
+        )
 
     @property
     def native_value(self):
