@@ -128,6 +128,7 @@ Diagnostic sensors appear in the collapsed **Diagnostic** section of the device 
 
 - All entities are refreshed every **30 seconds** in a single poll over HTTP.
 - The Now Playing sensors add one short telnet connection (about 1 second) per poll: four queries, then the socket is closed.
+- If the receiver does not answer at all, its entities become **unavailable** until the next successful poll.
 - Some values are empty while the receiver is in standby; they fill in on the next poll after it is powered on.
 
 ## Examples
@@ -173,7 +174,7 @@ actions:
 - **Containment Amount** is adjustable only while **LFC** is on – the receiver itself greys it out otherwise.
 - **Dynamic Volume / Dynamic EQ** cannot be changed in DIRECT / PURE DIRECT; the integration leaves them unchanged (info log, no error).
 - The update interval is fixed at 30 seconds (no option yet).
-- The receiver accepts only **one telnet connection at a time**. If the built-in `denonavr` integration also uses telnet, the Now Playing sensors occasionally return nothing for a poll (they recover on the next one). Disable telnet in `denonavr` (**Settings → Devices & services → Denon → Configure**) to avoid it.
+- The receiver accepts only **one telnet connection at a time**. If the built-in `denonavr` integration also uses telnet, the Now Playing sensors can miss polls: the last value is kept for two of them, then they report unknown until telnet answers again. Disable telnet in `denonavr` (**Settings → Devices & services → Denon → Configure**) to avoid it.
 - **Sound Mode (Quick)** cannot always tell the category of a mode shared by several categories (Stereo, Dolby Surround, DTS Neural:X, Multi Ch Stereo, Virtual); it then keeps showing the last known category. This memory does not survive a Home Assistant restart. See [Technical details](#technical-details).
 - **DTS Virtual:X** is shown when active but cannot be selected (no working command was found).
 - Zone 3 / Zone 4 switches are unavailable on models without those zones (e.g. the AVR-X3700H has Main Zone and Zone 2 only).
@@ -233,7 +234,7 @@ The integration uses the Denon web control API over **HTTP(S)** – the same `/a
 - HTTP works over reverse proxies with HTTPS.
 - Setting changes are skipped when all zones are off, which prevents receiver API lock-ups.
 - Zone power uses telnet first: the `/ajax/` `Power=1` request is sometimes accepted (HTTP 200) but ignored in standby. HTTP is the fallback. Per-zone commands are used, never `PWON`, so turning on the Main Zone does not also turn on Zone 2.
-- If telnet is unavailable, the Now Playing sensors report unknown while everything else keeps working.
+- If telnet is unavailable, the Now Playing sensors keep their last value for two polls and then report unknown (the two video resolution sensors: No signal), while everything else keeps working.
 
 </details>
 

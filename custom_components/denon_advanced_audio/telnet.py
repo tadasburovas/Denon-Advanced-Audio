@@ -89,8 +89,18 @@ class DenonTelnetClient:
         self.host = host
         self.port = port
         self.timeout = timeout
+        # The receiver accepts a single telnet connection: never overlap a poll and a command.
+        self._lock = asyncio.Lock()
 
     async def async_query_now_playing(self) -> dict:
+        async with self._lock:
+            return await self._query_now_playing()
+
+    async def async_send_command(self, command: str) -> None:
+        async with self._lock:
+            await self._send_command(command)
+
+    async def _query_now_playing(self) -> dict:
         result = {
             "audio_format_raw": None,
             "audio_signal_code": None,
@@ -111,12 +121,12 @@ class DenonTelnetClient:
             _LOGGER.debug("Telnet connect to %s:%s failed: %s", self.host, self.port, err)
             return result
 
+        buf = bytearray()
         try:
             cmds = "MS?\rSSINFAISSIG ?\rSSINFAISFSV ?\rSSINFSIGRES ?\rSYSDA ?\rSD?\r"
             writer.write(cmds.encode("ascii"))
             await writer.drain()
 
-            buf = bytearray()
             loop = asyncio.get_event_loop()
             hard_deadline = loop.time() + self.timeout
             while loop.time() < hard_deadline:
@@ -177,7 +187,7 @@ class DenonTelnetClient:
 
         return result
 
-    async def async_send_command(self, command: str) -> None:
+    async def _send_command(self, command: str) -> None:
         reader, writer = await asyncio.wait_for(
             asyncio.open_connection(self.host, self.port),
             timeout=self.timeout,

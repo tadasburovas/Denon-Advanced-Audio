@@ -1,0 +1,5 @@
+pytest-homeassistant-custom-component==0.13.375
+# Same versions as in that Home Assistant release (its test plugin patches their internals)
+habluetooth==7.1.2
+bluetooth-auto-recovery==1.6.4
+ruff

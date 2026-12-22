@@ -10,7 +10,7 @@ Adds receiver settings the core Denon integration lacks (Audyssey, speaker prese
 - `select.py` / `switch.py` / `number.py` / `sensor.py` – entities (sound-mode logic lives in select.py)
 - `config_flow.py` – base URL + verify SSL; reconfigure step
 - `examples/` – Lovelace cards; `deploy.ps1` is an obsolete one-off patch script (hard-coded old path) – don't run or extend it
-- No tests yet. Runtime objects in `hass.data[DOMAIN][entry_id]` (legacy; template uses `entry.runtime_data`).
+- `tests/` – pytest with a fake receiver (`conftest.py`). Runtime objects in `hass.data[DOMAIN][entry_id]` (legacy; template uses `entry.runtime_data`).
 
 ## Receiver quirks (keep these behaviours)
 - No-op writes and writes to greyed-out settings return HTTP 500: skip same-value writes; wait for greyed-out Audyssey settings.
@@ -21,9 +21,9 @@ Adds receiver settings the core Denon integration lacks (Audyssey, speaker prese
 - Entity unique_ids must never change (users have automations on them).
 - All I/O async; never block the event loop. Don't swallow exceptions silently in new code.
 - New code follows the kit conventions (translation_key, EntityDescription, runtime_data); refactor existing code only when asked.
-- New behaviour → add tests under `tests/` (see `/ha-test`; there is no harness yet, set it up on first need).
+- New behaviour → add tests under `tests/` (see `/ha-test`).
 - Releases via `/ha-release`; history lives in GitHub Releases (README only links there). Never move a pushed tag.
 - README and release notes follow `/ha-docs`; code and README in English only; talk to the user in Lithuanian.
 
 ## Verify
-`python scripts/check.py` (manifest, translations, ruff). CI runs hassfest + HACS validation.
+`python scripts/check.py` (manifest, translations, ruff). Add `--tests` for pytest. CI runs both plus hassfest + HACS validation.

@@ -1,12 +1,17 @@
 from __future__ import annotations
 
+import logging
+
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN
 from .entity import DenonBaseEntity
+
+_LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup_entry(
@@ -157,13 +162,29 @@ class DenonZonePowerSwitch(DenonBaseEntity, SwitchEntity):
         # Telnet first: it answers in well under a second and, unlike the /ajax/ Power request (accepted with HTTP 200 but
         # ignored by the receiver in some standby states), it always works. Fast power-up matters: the receiver's HDMI
         # re-sync must finish before the TV shows its picture. The HTTP request is the fallback (telnet busy/unreachable).
-        if not (
-            await api.async_telnet_zone_power(self._zone_key, on)
-            and await api.async_wait_zone_power(self._zone_key, on, timeout=4.0)
-        ):
-            await api.async_set_zone_power(self._zone_key, on)
-            await api.async_wait_zone_power(self._zone_key, on, timeout=6.0)
-        await self.coordinator.async_request_refresh()
+        try:
+            sent = await api.async_telnet_zone_power(self._zone_key, on)
+            if sent and await api.async_wait_zone_power(self._zone_key, on, timeout=4.0):
+                return
+            try:
+                await api.async_set_zone_power(self._zone_key, on)
+            except HomeAssistantError as err:
+                if on or not sent:
+                    raise
+                # Depending on Network Control, the web UI goes away together with the power.
+                _LOGGER.debug("No HTTP answer after switching %s off: %s", self._zone_key, err)
+                return
+            if await api.async_wait_zone_power(self._zone_key, on, timeout=6.0):
+                return
+            state = (await api.async_get_zone_power()).get(self._name_key)
+            if state is None:
+                _LOGGER.warning("Could not confirm the power state of %s", self._zone_key)
+            elif (state == "1") != on:
+                raise HomeAssistantError(
+                    f"The receiver did not turn {'on' if on else 'off'} {self._zone_key}"
+                )
+        finally:
+            await self.coordinator.async_request_refresh()
 
 
 class DenonMainZonePowerSwitch(DenonZonePowerSwitch):

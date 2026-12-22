@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from collections.abc import Awaitable, Callable
 from urllib.parse import quote
 
 import aiohttp
@@ -22,6 +23,8 @@ class DenonAdvancedAudioApi:
         self.session = session
 
         self._telnet = DenonTelnetClient(extract_host(base_url))
+        # Set by every successful HTTP answer; async_get_all() clears it to detect a lost receiver.
+        self._http_answered = False
 
     def _ssl_context(self) -> bool:
         return True if self.verify_ssl else False
@@ -31,12 +34,14 @@ class DenonAdvancedAudioApi:
         if self.session is not None:
             async with self.session.get(url, ssl=self._ssl_context(), timeout=timeout) as r:
                 r.raise_for_status()
-                return await r.text()
+                text = await r.text()
         else:
             async with aiohttp.ClientSession(timeout=timeout) as s:
                 async with s.get(url, ssl=self._ssl_context()) as r:
                     r.raise_for_status()
-                    return await r.text()
+                    text = await r.text()
+        self._http_answered = True
+        return text
 
     async def _ajax_get(self, path: str, xml_type: int) -> str:
         url = f"{self.base_url}/ajax/{path}/get_config?type={xml_type}"
@@ -70,6 +75,39 @@ class DenonAdvancedAudioApi:
         except (TimeoutError, aiohttp.ClientError) as err:
             raise HomeAssistantError(f"Could not reach the receiver: {err}") from err
         await asyncio.sleep(0.3)
+
+    async def _set_if_changed(
+        self,
+        path: str,
+        xml_type: int,
+        payload: str,
+        value: str,
+        read: Callable[[], Awaitable[str | None]],
+    ) -> bool:
+        """Write a setting unless the receiver already has that value (it answers HTTP 500 then).
+
+        Returns True if a write was sent.
+        """
+
+        async def read_current() -> str | None:
+            try:
+                return await read()
+            except (TimeoutError, aiohttp.ClientError) as err:
+                _LOGGER.debug("Could not read the current value for %s: %s", payload, err)
+                return None
+
+        await self._require_zone_powered("change this setting")
+        if await read_current() == value:
+            _LOGGER.debug("%s is already set, nothing to send", payload)
+            return False
+        try:
+            await self._ajax_set(path, xml_type, payload, check_power=False)
+        except HomeAssistantError:
+            # The receiver sometimes applies the value and still answers 500: check before failing.
+            if await read_current() != value:
+                raise
+            _LOGGER.debug("%s was applied despite an error answer", payload)
+        return True
 
     # Audyssey settings (get/set_config?type=9). The receiver answers HTTP 500 when a value is
     # set to what it already is, and while a setting is greyed out (gray != "0": e.g. Dynamic
@@ -136,16 +174,24 @@ class DenonAdvancedAudioApi:
         return self._extract(text, "SpeakerPreset")
 
     async def async_set_speaker_preset(self, preset: str):
-        await self._ajax_set("speakers", 11, f"<SpeakerPreset>{preset}</SpeakerPreset>")
-        # Changing speaker preset takes time on the receiver side
-        await asyncio.sleep(3.0)
+        if await self._set_if_changed(
+            "speakers",
+            11,
+            f"<SpeakerPreset>{preset}</SpeakerPreset>",
+            preset,
+            self.async_get_speaker_preset,
+        ):
+            # Changing speaker preset takes time on the receiver side
+            await asyncio.sleep(3.0)
 
     async def async_get_restorer(self):
         text = await self._ajax_get("audio", 5)
         return self._extract(text, "Restorer")
 
     async def async_set_restorer(self, value: str):
-        await self._ajax_set("audio", 5, f"<Restorer>{value}</Restorer>")
+        await self._set_if_changed(
+            "audio", 5, f"<Restorer>{value}</Restorer>", value, self.async_get_restorer
+        )
 
     async def async_get_volume_config(self) -> dict:
         text = await self._ajax_get("audio", 7)
@@ -157,23 +203,41 @@ class DenonAdvancedAudioApi:
         }
 
     async def async_set_volume_scale(self, value: str):
-        await self._ajax_set("audio", 7, f"<Scale>{value}</Scale>")
+
+        async def read() -> str | None:
+            return (await self.async_get_volume_config())["scale"]
+
+        await self._set_if_changed("audio", 7, f"<Scale>{value}</Scale>", value, read)
 
     async def async_set_volume_limit(self, value: str):
-        await self._ajax_set("audio", 7, f"<Limit>{value}</Limit>")
+
+        async def read() -> str | None:
+            return (await self.async_get_volume_config())["limit"]
+
+        await self._set_if_changed("audio", 7, f"<Limit>{value}</Limit>", value, read)
 
     async def async_set_volume_power_on_level(self, value: str):
-        await self._ajax_set("audio", 7, f"<PowerOnLevel>{value}</PowerOnLevel>")
+
+        async def read() -> str | None:
+            return (await self.async_get_volume_config())["power_on_level"]
+
+        await self._set_if_changed("audio", 7, f"<PowerOnLevel>{value}</PowerOnLevel>", value, read)
 
     async def async_set_volume_mute_level(self, value: str):
-        await self._ajax_set("audio", 7, f"<MuteLevel>{value}</MuteLevel>")
+
+        async def read() -> str | None:
+            return (await self.async_get_volume_config())["mute_level"]
+
+        await self._set_if_changed("audio", 7, f"<MuteLevel>{value}</MuteLevel>", value, read)
 
     async def async_get_network_control(self):
         text = await self._ajax_get("network", 5)
         return self._extract(text, "Control")
 
     async def async_set_network_control(self, value: str):
-        await self._ajax_set("network", 5, f"<Control>{value}</Control>")
+        await self._set_if_changed(
+            "network", 5, f"<Control>{value}</Control>", value, self.async_get_network_control
+        )
 
     async def async_get_airplay(self):
         text = await self._ajax_get("network", 9)
@@ -183,7 +247,9 @@ class DenonAdvancedAudioApi:
         return self._extract(text, "AirPlay")
 
     async def async_set_airplay(self, value: str):
-        await self._ajax_set("network", 9, f"<AirPlay>{value}</AirPlay>")
+        await self._set_if_changed(
+            "network", 9, f"<AirPlay>{value}</AirPlay>", value, self.async_get_airplay
+        )
 
     async def async_get_subwoofer_config(self) -> dict:
         text = await self._ajax_get("audio", 3)
@@ -193,10 +259,22 @@ class DenonAdvancedAudioApi:
         }
 
     async def async_set_subwoofer_level_1(self, value: str):
-        await self._ajax_set("audio", 3, f"<SubwooferLevel1>{value}</SubwooferLevel1>")
+
+        async def read() -> str | None:
+            return (await self.async_get_subwoofer_config())["sub1"]
+
+        await self._set_if_changed(
+            "audio", 3, f"<SubwooferLevel1>{value}</SubwooferLevel1>", value, read
+        )
 
     async def async_set_subwoofer_level_2(self, value: str):
-        await self._ajax_set("audio", 3, f"<SubwooferLevel2>{value}</SubwooferLevel2>")
+
+        async def read() -> str | None:
+            return (await self.async_get_subwoofer_config())["sub2"]
+
+        await self._set_if_changed(
+            "audio", 3, f"<SubwooferLevel2>{value}</SubwooferLevel2>", value, read
+        )
 
     async def async_get_audyssey_config(self) -> dict:
         text = await self._ajax_get("audio", 9)
@@ -240,10 +318,18 @@ class DenonAdvancedAudioApi:
         }
 
     async def async_set_auto_lip_sync(self, value: str):
-        await self._ajax_set("audio", 6, f"<AutoLipSync>{value}</AutoLipSync>")
+
+        async def read() -> str | None:
+            return (await self.async_get_audio_delay_config())["auto_lip_sync"]
+
+        await self._set_if_changed("audio", 6, f"<AutoLipSync>{value}</AutoLipSync>", value, read)
 
     async def async_set_audio_delay_adjust(self, value: str):
-        await self._ajax_set("audio", 6, f"<Adjust>{value}</Adjust>")
+
+        async def read() -> str | None:
+            return (await self.async_get_audio_delay_config())["adjust"]
+
+        await self._set_if_changed("audio", 6, f"<Adjust>{value}</Adjust>", value, read)
 
     async def async_get_zone_power(self) -> dict:
         result = {"main": None, "zone2": None, "zone3": None, "zone4": None}
@@ -292,7 +378,10 @@ class DenonAdvancedAudioApi:
         payload = f"<{zone_key}><Power>{v}</Power></{zone_key}>"
         data = quote(payload, safe="")
         url = f"{self.base_url}/ajax/globals/set_config?type=4&data={data}"
-        await self._http_get_text(url)
+        try:
+            await self._http_get_text(url)
+        except (TimeoutError, aiohttp.ClientError) as err:
+            raise HomeAssistantError(f"Could not switch the zone power: {err}") from err
         await asyncio.sleep(0.3)
 
     _ZONE_KEY_TO_RESULT = {"MainZone": "main", "Zone2": "zone2", "Zone3": "zone3", "Zone4": "zone4"}
@@ -356,28 +445,56 @@ class DenonAdvancedAudioApi:
         return result
 
     async def async_set_eco_mode(self, value: str):
-        await self._ajax_set("general", 3, f"<Mode>{value}</Mode>")
+
+        async def read() -> str | None:
+            return (await self.async_get_eco_config())["mode"]
+
+        await self._set_if_changed("general", 3, f"<Mode>{value}</Mode>", value, read)
 
     async def async_set_power_on_default(self, value: str):
-        await self._ajax_set("general", 3, f"<PowerOnDefault>{value}</PowerOnDefault>")
+
+        async def read() -> str | None:
+            return (await self.async_get_eco_config())["power_on_default"]
+
+        await self._set_if_changed(
+            "general", 3, f"<PowerOnDefault>{value}</PowerOnDefault>", value, read
+        )
 
     async def async_set_on_screen_display(self, value: str):
-        await self._ajax_set("general", 3, f"<OnScreenDisplay>{value}</OnScreenDisplay>")
+
+        async def read() -> str | None:
+            return (await self.async_get_eco_config())["on_screen_display"]
+
+        await self._set_if_changed(
+            "general", 3, f"<OnScreenDisplay>{value}</OnScreenDisplay>", value, read
+        )
 
     async def async_set_auto_standby_main(self, value: str):
-        await self._ajax_set(
-            "general", 3, f"<AutoStandby><MainZone>{value}</MainZone></AutoStandby>"
+
+        async def read() -> str | None:
+            return (await self.async_get_eco_config())["auto_standby_main"]
+
+        await self._set_if_changed(
+            "general", 3, f"<AutoStandby><MainZone>{value}</MainZone></AutoStandby>", value, read
         )
 
     async def async_set_auto_standby_zone2(self, value: str):
-        await self._ajax_set("general", 3, f"<AutoStandby><Zone2>{value}</Zone2></AutoStandby>")
+
+        async def read() -> str | None:
+            return (await self.async_get_eco_config())["auto_standby_zone2"]
+
+        await self._set_if_changed(
+            "general", 3, f"<AutoStandby><Zone2>{value}</Zone2></AutoStandby>", value, read
+        )
 
     async def async_get_front_display(self):
         text = await self._ajax_get("general", 10)
         return self._extract(text, "Dimmer")
 
     async def async_set_front_display(self, value: str):
-        await self._ajax_set("general", 10, f"<Dimmer>{value}</Dimmer>")
+        await self._set_if_changed(
+            "general", 10, f"<Dimmer>{value}</Dimmer>", value, self.async_get_front_display
+        )
 
     async def async_get_network_info(self) -> dict:
         result = {
@@ -507,6 +624,7 @@ class DenonAdvancedAudioApi:
             "input_signal_type": None,
         }
 
+        self._http_answered = False
         sem = asyncio.Semaphore(4)
 
         async def run_safe(coro):
@@ -537,6 +655,11 @@ class DenonAdvancedAudioApi:
         keys = list(tasks.keys())
         results = await asyncio.gather(*[tasks[k] for k in keys])
         res_dict = dict(zip(keys, results))
+
+        # Single failed requests are tolerated, but no answer at all means the receiver is gone.
+        now_playing = res_dict["now_playing"] or {}
+        if not self._http_answered and all(v is None for v in now_playing.values()):
+            raise HomeAssistantError("The receiver does not answer over HTTP or telnet")
 
         if res_dict["speaker_preset"] is not None:
             data["speaker_preset"] = res_dict["speaker_preset"]
