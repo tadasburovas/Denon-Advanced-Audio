@@ -16,3 +16,4 @@ update_*.ps1
 
 # Claude Code personal settings
 .claude/settings.local.json
+/CLAUDE.md
