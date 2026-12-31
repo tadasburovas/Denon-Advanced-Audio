@@ -3,6 +3,7 @@
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from .conftest import NOW_PLAYING
@@ -166,3 +167,16 @@ async def test_unique_ids_and_names(hass, receiver, now_playing, config_entry):
     assert {
         f"{e.domain}/{e.unique_id.removeprefix(prefix)}": e.original_name for e in entries
     } == ENTITIES
+
+
+async def test_device_info(hass, receiver, now_playing, config_entry):
+    receiver.xml[("network", "2")] = "<MacAddress><Ethernet>0005cd112233</Ethernet></MacAddress>"
+    receiver.xml[("network", "6")] = (
+        "<DefaultName>Denon AVR-X3700H</DefaultName><CurrentName>Den</CurrentName>"
+    )
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    (device,) = dr.async_entries_for_config_entry(dr.async_get(hass), config_entry.entry_id)
+    assert device.identifiers == {("denon_advanced_audio", config_entry.entry_id)}
+    assert (device.manufacturer, device.model, device.name) == ("Denon", "AVR-X3700H", "Den")
+    assert device.connections == {(dr.CONNECTION_NETWORK_MAC, "00:05:cd:11:22:33")}

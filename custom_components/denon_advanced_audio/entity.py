@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable
+from typing import Any
 
 from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, DeviceInfo
 from homeassistant.helpers.entity import EntityDescription
@@ -35,14 +36,16 @@ class DenonBaseEntity(CoordinatorEntity[DenonAdvancedAudioCoordinator]):
     @property
     def device_info(self) -> DeviceInfo:
         d = self.coordinator.device_info_data or {}
-        info = DeviceInfo(
+        # Only what the receiver reported: an empty value would clear the one HA already has.
+        optional: dict[str, Any] = {}
+        if d.get("sw_version"):
+            optional["sw_version"] = d["sw_version"]
+        if d.get("mac"):
+            optional["connections"] = {(CONNECTION_NETWORK_MAC, d["mac"])}
+        return DeviceInfo(
             identifiers={(DOMAIN, self._entry_id)},
             manufacturer=MANUFACTURER,
             model=d.get("model") or "AVR",
             name=d.get("name") or "Denon Advanced Audio",
+            **optional,
         )
-        if d.get("sw_version"):
-            info["sw_version"] = d["sw_version"]
-        if d.get("mac"):
-            info["connections"] = {(CONNECTION_NETWORK_MAC, d["mac"])}
-        return info
