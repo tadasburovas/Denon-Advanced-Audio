@@ -44,3 +44,41 @@ async def test_now_playing_expires_after_two_missed_polls(coordinator, now_playi
     await coordinator.async_refresh()
     assert coordinator.last_update_success
     assert coordinator.data["sound_mode"] is None
+
+
+async def test_settings_expire_when_only_telnet_answers(coordinator, receiver):
+    receiver.online = False
+    for _ in range(2):
+        await coordinator.async_refresh()
+        assert coordinator.data["restorer"] == "1"
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert coordinator.data["restorer"] is None
+    assert coordinator.data["zone_power_main"] is None
+    assert coordinator.data["zone_names"]["main"] == "Main"
+    assert coordinator.data["sound_mode"] == "STEREO"
+
+    receiver.online = True
+    await coordinator.async_refresh()
+    assert coordinator.data["restorer"] == "1"
+
+
+async def test_slow_values_are_read_rarely_and_kept(coordinator, receiver):
+    receiver.xml[("network", "2")] = "<IPAddress>192.0.2.10</IPAddress>"
+    coordinator._slow_due = 0
+    await coordinator.async_refresh()
+    assert coordinator.data["network_ip"] == "192.0.2.10"
+
+    receiver.xml[("network", "2")] = "<IPAddress>192.0.2.11</IPAddress>"
+    receiver.reads.clear()
+    await coordinator.async_refresh()
+    assert not {("network", "2"), ("network", "7"), ("globals", "6")} & set(receiver.reads)
+    assert coordinator.data["network_ip"] == "192.0.2.10"
+    assert coordinator.data["zone_names"]["main"] == "Main"
+
+    # Read again right after a lost connection.
+    receiver.online = False
+    await coordinator.async_refresh()
+    receiver.online = True
+    await coordinator.async_refresh()
+    assert coordinator.data["network_ip"] == "192.0.2.11"

@@ -1,0 +1,153 @@
+{
+  "entity": {
+    "number": {
+      "audio_delay_adjust": {
+        "default": "mdi:sync-circle"
+      },
+      "containment_amount": {
+        "default": "mdi:waveform"
+      },
+      "subwoofer_level_1": {
+        "default": "mdi:speaker"
+      },
+      "subwoofer_level_2": {
+        "default": "mdi:speaker"
+      }
+    },
+    "select": {
+      "auto_standby_main": {
+        "default": "mdi:sleep"
+      },
+      "auto_standby_zone2": {
+        "default": "mdi:sleep"
+      },
+      "dynamic_volume": {
+        "default": "mdi:volume-high"
+      },
+      "eco_mode": {
+        "default": "mdi:leaf"
+      },
+      "front_display": {
+        "default": "mdi:television"
+      },
+      "multeq": {
+        "default": "mdi:tune"
+      },
+      "mute_level": {
+        "default": "mdi:volume-mute"
+      },
+      "network_control": {
+        "default": "mdi:lan"
+      },
+      "on_screen_display": {
+        "default": "mdi:monitor"
+      },
+      "power_on_default": {
+        "default": "mdi:power-standby"
+      },
+      "power_on_level": {
+        "default": "mdi:power-standby"
+      },
+      "reference_level_offset": {
+        "default": "mdi:volume-equal"
+      },
+      "restorer": {
+        "default": "mdi:music-circle-outline"
+      },
+      "sound_mode_full": {
+        "default": "mdi:surround-sound-5-1"
+      },
+      "sound_mode_quick": {
+        "default": "mdi:surround-sound"
+      },
+      "speaker_preset": {
+        "default": "mdi:surround-sound"
+      },
+      "volume_limit": {
+        "default": "mdi:volume-minus"
+      },
+      "volume_scale": {
+        "default": "mdi:tune-vertical"
+      }
+    },
+    "sensor": {
+      "audio_category": {
+        "default": "mdi:surround-sound"
+      },
+      "audio_format": {
+        "default": "mdi:dolby"
+      },
+      "audio_sample_rate": {
+        "default": "mdi:sine-wave"
+      },
+      "connection_type": {
+        "default": "mdi:lan-connect"
+      },
+      "dhcp": {
+        "default": "mdi:ip-network-outline"
+      },
+      "input_signal_type": {
+        "default": "mdi:cable-data"
+      },
+      "internet_access": {
+        "default": "mdi:web"
+      },
+      "ip_address": {
+        "default": "mdi:ip-network"
+      },
+      "mac_ethernet": {
+        "default": "mdi:ethernet"
+      },
+      "mac_wifi": {
+        "default": "mdi:wifi"
+      },
+      "output_channels": {
+        "default": "mdi:speaker-multiple"
+      },
+      "physical_connection": {
+        "default": "mdi:ethernet-cable"
+      },
+      "router_access": {
+        "default": "mdi:router-wireless"
+      },
+      "sound_mode": {
+        "default": "mdi:surround-sound-5-1"
+      },
+      "video_input_res": {
+        "default": "mdi:video-input-hdmi"
+      },
+      "video_output_res": {
+        "default": "mdi:television"
+      },
+      "video_scaling": {
+        "default": "mdi:arrow-expand-vertical"
+      }
+    },
+    "switch": {
+      "airplay": {
+        "default": "mdi:cast-audio"
+      },
+      "auto_lip_sync": {
+        "default": "mdi:sync"
+      },
+      "dynamic_eq": {
+        "default": "mdi:equalizer"
+      },
+      "lfc": {
+        "default": "mdi:sine-wave"
+      },
+      "zone_power_main": {
+        "default": "mdi:power"
+      },
+      "zone_power_zone2": {
+        "default": "mdi:power"
+      },
+      "zone_power_zone3": {
+        "default": "mdi:power"
+      },
+      "zone_power_zone4": {
+        "default": "mdi:power"
+      }
+    }
+  }
+}

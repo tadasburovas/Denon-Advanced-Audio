@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import logging
 from datetime import timedelta
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import DenonAdvancedAudioApi
@@ -24,13 +26,24 @@ NOW_PLAYING_KEYS = frozenset(
         "video_output_res",
         "sound_mode",
         "input_signal_type",
+        "sound_mode_list",
     }
 )
 MAX_MISSED_NOW_PLAYING = 2
+# Same for the settings when only telnet still answers. Zone names stay: they name the switches.
+MAX_MISSED_HTTP = 2
+# HA's default of 10 s would leave the UI behind when several settings are changed in a row.
+REFRESH_COOLDOWN = 3.0
+# Zone names and network details rarely change, so they are not read on every poll.
+SLOW_INTERVAL = 600.0
+
+type DenonConfigEntry = ConfigEntry[DenonAdvancedAudioCoordinator]
 
 
-class DenonAdvancedAudioCoordinator(DataUpdateCoordinator):
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, api: DenonAdvancedAudioApi) -> None:
+class DenonAdvancedAudioCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+    def __init__(
+        self, hass: HomeAssistant, entry: DenonConfigEntry, api: DenonAdvancedAudioApi
+    ) -> None:
         self.api = api
         self.device_info_data: dict = {"model": None, "name": None, "mac": None, "sw_version": None}
         # Best-effort memory of which Sound Mode quick-select category (Movie/Music/Game/Pure)
@@ -45,23 +58,50 @@ class DenonAdvancedAudioCoordinator(DataUpdateCoordinator):
         # instead. Not persisted across restarts.
         self.last_pure_submode: str | None = None
         self._missed: dict[str, int] = {}
+        self._missed_http = 0
+        self._slow_due = 0.0  # event loop time of the next slow read; 0 = at the next poll
         super().__init__(
             hass,
             _LOGGER,
             config_entry=entry,
             name=DOMAIN,
             update_interval=timedelta(seconds=DEFAULT_SCAN_INTERVAL),
+            request_refresh_debouncer=Debouncer(
+                hass, _LOGGER, cooldown=REFRESH_COOLDOWN, immediate=True
+            ),
         )
+
+    @callback
+    def async_set_confirmed(self, key: str, value: str) -> None:
+        """Show a value the receiver has just accepted; the next poll verifies it."""
+        self.data = {**self.data, key: value}
+        self.async_update_listeners()
+
+    @callback
+    def async_forget_sound_mode_list(self) -> None:
+        """Drop the list after a mode change: its active mode is no longer right."""
+        self.data = {**self.data, "sound_mode_list": None}
 
     async def _async_update_data(self) -> dict:
         try:
-            new_data = await self.api.async_get_all()
+            now = self.hass.loop.time()
+            include_slow = now >= self._slow_due
+            new_data = await self.api.async_get_all(include_slow=include_slow)
+            self._missed_http = 0 if self.api.http_answered else self._missed_http + 1
+            if self._missed_http:
+                self._slow_due = 0.0  # read again after a reconnect: the address may have changed
+            elif include_slow and new_data["network_ip"] and new_data["zone_names"]["main"]:
+                self._slow_due = now + SLOW_INTERVAL  # otherwise incomplete: retry next poll
+            if self.data and new_data["sound_mode"] not in (None, self.data.get("sound_mode")):
+                self.async_forget_sound_mode_list()
             if self.data:
                 for key, val in new_data.items():
                     if key in NOW_PLAYING_KEYS:
                         self._missed[key] = 0 if val is not None else self._missed.get(key, 0) + 1
                         if self._missed[key] > MAX_MISSED_NOW_PLAYING:
                             continue
+                    elif key != "zone_names" and self._missed_http > MAX_MISSED_HTTP:
+                        continue
                     if val is None and self.data.get(key) is not None:
                         new_data[key] = self.data[key]
                     elif isinstance(val, dict) and isinstance(self.data.get(key), dict):
@@ -71,4 +111,5 @@ class DenonAdvancedAudioCoordinator(DataUpdateCoordinator):
                                 val[sub_key] = self.data[key][sub_key]
             return new_data
         except Exception as err:
+            self._slow_due = 0.0
             raise UpdateFailed(f"Failed to update: {err}") from err

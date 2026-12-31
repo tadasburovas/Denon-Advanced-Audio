@@ -34,6 +34,8 @@ class FakeReceiver:
         self.online = True
         self.reject_writes = False
         self.writes: list[str] = []
+        self.reads: list[tuple[str, str]] = []
+        self.only_port: int | None = None
         self.xml = {
             (
                 "globals",
@@ -57,11 +59,12 @@ class FakeReceiver:
         }
 
     async def handle(self, method, url, data):
-        if not self.online:
+        if not self.online or self.only_port not in (None, url.port):
             raise aiohttp.ClientConnectionError("offline")
         _, _, section, action = url.path.split("/")
         key = (section, url.query["type"])
         if action == "get_config":
+            self.reads.append(key)
             return AiohttpClientMockResponse(method, url, text=self.xml.get(key, "<x/>"))
         payload = url.query["data"]
         self.writes.append(payload)
@@ -111,5 +114,5 @@ def config_entry(hass) -> MockConfigEntry:
 async def coordinator(hass, receiver, now_playing, config_entry):
     assert await hass.config_entries.async_setup(config_entry.entry_id)
     await hass.async_block_till_done()
-    yield hass.data[DOMAIN][config_entry.entry_id]["coordinator"]
+    yield config_entry.runtime_data
     await hass.config_entries.async_unload(config_entry.entry_id)

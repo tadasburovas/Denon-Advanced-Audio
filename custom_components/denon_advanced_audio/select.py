@@ -1,70 +1,187 @@
 from __future__ import annotations
 
-from homeassistant.components.select import SelectEntity
-from homeassistant.config_entries import ConfigEntry
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Any
+
+from homeassistant.components.select import SelectEntity, SelectEntityDescription
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import DOMAIN
+from .api import DenonAdvancedAudioApi
+from .coordinator import DenonAdvancedAudioCoordinator, DenonConfigEntry
 from .entity import DenonBaseEntity
-
-SPEAKER_PRESET_OPTIONS = ["Preset 1", "Preset 2"]
-
-RESTORER_OPTIONS = ["Off", "Low", "Medium", "High"]
-RESTORER_TO = {"Off": "1", "Low": "2", "Medium": "3", "High": "4"}
-RESTORER_FROM = {v: k for k, v in RESTORER_TO.items()}
-
-DYNVOL_OPTIONS = ["Off", "Light", "Medium", "Heavy"]
-DYNVOL_TO = {"Off": "4", "Light": "3", "Medium": "2", "Heavy": "1"}
-DYNVOL_FROM = {v: k for k, v in DYNVOL_TO.items()}
-
-REFLEV_OPTIONS = ["0 dB", "5 dB", "10 dB", "15 dB"]
-REFLEV_TO = {"0 dB": "0", "5 dB": "5", "10 dB": "10", "15 dB": "15"}
-REFLEV_FROM = {v: k for k, v in REFLEV_TO.items()}
-
-VOLUME_SCALE_OPTIONS = ["0-98", "-79.5dB - 18.0dB"]
-VOLUME_SCALE_TO = {"0-98": "1", "-79.5dB - 18.0dB": "2"}
-VOLUME_SCALE_FROM = {v: k for k, v in VOLUME_SCALE_TO.items()}
+from .telnet import SoundModeEntry
 
 VOLUME_LIMIT_OPTIONS = ["Off"] + [f"-{i}dB" for i in range(20, 0, -1)] + ["0dB"]
-MUTE_LEVEL_OPTIONS = ["Full", "-40dB", "-20dB"]
-MUTE_LEVEL_TO = {"Full": "1", "-40dB": "2", "-20dB": "3"}
-MUTE_LEVEL_FROM = {v: k for k, v in MUTE_LEVEL_TO.items()}
+POWER_ON_LEVEL_OPTIONS = (
+    [f"-{i}dB" for i in range(80, 0, -1)] + ["0dB"] + [f"+{i}dB" for i in range(1, 19)]
+)
 
-NETWORK_CONTROL_OPTIONS = ["Off", "Always On"]
-NETWORK_CONTROL_TO = {"Off": "2", "Always On": "1"}
-NETWORK_CONTROL_FROM = {v: k for k, v in NETWORK_CONTROL_TO.items()}
 
-MULTEQ_OPTIONS = ["Reference", "L/R Bypass", "Flat", "Off"]
-MULTEQ_TO = {"Reference": "1", "L/R Bypass": "2", "Flat": "3", "Off": "4"}
-MULTEQ_FROM = {v: k for k, v in MULTEQ_TO.items()}
+def _db_option_to_value(option: str) -> str | None:
+    if option == "Off":
+        return "0"
+    if option == "0dB":
+        return "80"
+    if option.startswith("+"):
+        return str(80 + int(option[1:-2]))
+    if option.startswith("-"):
+        return str(80 - int(option[1:-2]))
+    return None
 
-ECO_MODE_OPTIONS = ["On", "Auto", "Off"]
-ECO_MODE_TO = {"On": "1", "Auto": "2", "Off": "3"}
-ECO_MODE_FROM = {v: k for k, v in ECO_MODE_TO.items()}
 
-POWER_ON_DEFAULT_OPTIONS = ["Last", "On", "Auto", "Off"]
-POWER_ON_DEFAULT_TO = {"Last": "1", "On": "3", "Auto": "2", "Off": "4"}
-POWER_ON_DEFAULT_FROM = {v: k for k, v in POWER_ON_DEFAULT_TO.items()}
+def _value_to_db_option(value: str | None, include_off: bool) -> str | None:
+    if value is None:
+        return None
+    try:
+        n = int(value)
+    except (ValueError, TypeError):
+        return None
+    if n == 0 and include_off:
+        return "Off"
+    db = n - 80
+    if db == 0:
+        return "0dB"
+    return f"+{db}dB" if db > 0 else f"{db}dB"
 
-OSD_OPTIONS = ["Always On", "Auto", "Off"]
-OSD_TO = {"Always On": "1", "Auto": "2", "Off": "3"}
-OSD_FROM = {v: k for k, v in OSD_TO.items()}
 
-AS_MAIN_OPTIONS = ["60 min", "30 min", "15 min", "Off"]
-AS_MAIN_TO = {"60 min": "1", "30 min": "2", "15 min": "3", "Off": "4"}
-AS_MAIN_FROM = {v: k for k, v in AS_MAIN_TO.items()}
+@dataclass(frozen=True, kw_only=True)
+class DenonSelectDescription(SelectEntityDescription):
+    """A setting with a fixed list of options."""
 
-AS_Z2_OPTIONS = ["8 hours", "4 hours", "2 hours", "Off"]
-AS_Z2_TO = {"8 hours": "1", "4 hours": "2", "2 hours": "3", "Off": "4"}
-AS_Z2_FROM = {v: k for k, v in AS_Z2_TO.items()}
+    data_key: str
+    to_option: Callable[[str | None], str | None]
+    to_value: Callable[[str], str | None]
+    set_fn: Callable[[DenonAdvancedAudioApi, str], Awaitable[bool | None]]
 
-FRONT_DISPLAY_OPTIONS = ["Bright", "Dim", "Dark", "Off"]
-FRONT_DISPLAY_TO = {"Bright": "1", "Dim": "2", "Dark": "3", "Off": "4"}
-FRONT_DISPLAY_FROM = {v: k for k, v in FRONT_DISPLAY_TO.items()}
 
-PON_OPTIONS = [f"-{i}dB" for i in range(80, 0, -1)] + ["0dB"] + [f"+{i}dB" for i in range(1, 19)]
+def _choice(
+    key: str,
+    data_key: str,
+    values: dict[str, str],
+    set_fn: Callable[[DenonAdvancedAudioApi, str], Awaitable[bool | None]],
+) -> DenonSelectDescription:
+    """Describe a select from its option -> receiver value table."""
+    options = {value: option for option, value in values.items()}
+    return DenonSelectDescription(
+        key=key,
+        data_key=data_key,
+        options=list(values),
+        to_option=options.get,
+        to_value=values.get,
+        set_fn=set_fn,
+    )
 
+
+SELECTS = (
+    _choice(
+        "speaker_preset",
+        "speaker_preset",
+        {"Preset 1": "1", "Preset 2": "2"},
+        lambda api, value: api.async_set_speaker_preset(value),
+    ),
+    _choice(
+        "restorer",
+        "restorer",
+        {"Off": "1", "Low": "2", "Medium": "3", "High": "4"},
+        lambda api, value: api.async_set_restorer(value),
+    ),
+    _choice(
+        "dynamic_volume",
+        "dynamic_volume",
+        {"Off": "4", "Light": "3", "Medium": "2", "Heavy": "1"},
+        lambda api, value: api.async_set_dynamic_volume(value),
+    ),
+    _choice(
+        "reference_level_offset",
+        "reference_level_offset",
+        {"0 dB": "0", "5 dB": "5", "10 dB": "10", "15 dB": "15"},
+        lambda api, value: api.async_set_reference_level_offset(value),
+    ),
+    _choice(
+        "volume_scale",
+        "volume_scale",
+        {"0-98": "1", "-79.5dB - 18.0dB": "2"},
+        lambda api, value: api.async_set_volume_scale(value),
+    ),
+    DenonSelectDescription(
+        key="volume_limit",
+        data_key="volume_limit",
+        options=VOLUME_LIMIT_OPTIONS,
+        to_option=lambda value: _value_to_db_option(value, include_off=True),
+        to_value=_db_option_to_value,
+        set_fn=lambda api, value: api.async_set_volume_limit(value),
+    ),
+    DenonSelectDescription(
+        key="power_on_level",
+        data_key="volume_power_on_level",
+        options=POWER_ON_LEVEL_OPTIONS,
+        to_option=lambda value: _value_to_db_option(value, include_off=False),
+        to_value=_db_option_to_value,
+        set_fn=lambda api, value: api.async_set_volume_power_on_level(value),
+    ),
+    _choice(
+        "mute_level",
+        "volume_mute_level",
+        {"Full": "1", "-40dB": "2", "-20dB": "3"},
+        lambda api, value: api.async_set_volume_mute_level(value),
+    ),
+    _choice(
+        "network_control",
+        "network_control",
+        {"Off": "2", "Always On": "1"},
+        lambda api, value: api.async_set_network_control(value),
+    ),
+    _choice(
+        "multeq",
+        "multeq",
+        {"Reference": "1", "L/R Bypass": "2", "Flat": "3", "Off": "4"},
+        lambda api, value: api.async_set_multeq(value),
+    ),
+    _choice(
+        "eco_mode",
+        "eco_mode",
+        {"On": "1", "Auto": "2", "Off": "3"},
+        lambda api, value: api.async_set_eco_mode(value),
+    ),
+    _choice(
+        "power_on_default",
+        "eco_power_on_default",
+        {"Last": "1", "On": "3", "Auto": "2", "Off": "4"},
+        lambda api, value: api.async_set_power_on_default(value),
+    ),
+    _choice(
+        "on_screen_display",
+        "eco_on_screen_display",
+        {"Always On": "1", "Auto": "2", "Off": "3"},
+        lambda api, value: api.async_set_on_screen_display(value),
+    ),
+    _choice(
+        "auto_standby_main",
+        "eco_auto_standby_main",
+        {"60 min": "1", "30 min": "2", "15 min": "3", "Off": "4"},
+        lambda api, value: api.async_set_auto_standby_main(value),
+    ),
+    _choice(
+        "auto_standby_zone2",
+        "eco_auto_standby_zone2",
+        {"8 hours": "1", "4 hours": "2", "2 hours": "3", "Off": "4"},
+        lambda api, value: api.async_set_auto_standby_zone2(value),
+    ),
+    _choice(
+        "front_display",
+        "front_display_dimmer",
+        {"Bright": "1", "Dim": "2", "Dark": "3", "Off": "4"},
+        lambda api, value: api.async_set_front_display(value),
+    ),
+)
+
+# The receiver publishes its own list of modes for the current source and signal (telnet OPSMLALL),
+# with the active one marked. That list is used whenever it is available: it is always right, and
+# it covers modes that exist only for some signals (e.g. Dolby Digital). The tables below are the
+# fallback for when the list is missing.
+#
 # Ground-truth verified by probing telnet MS<mode>/MS? directly against a Denon AVR-X3700H and
 # cross-checking against the receiver's own web UI "Sound Mode" menu. Two things that aren't
 # obvious from the (legacy) protocol docs:
@@ -81,10 +198,8 @@ PON_OPTIONS = [f"-{i}dB" for i in range(80, 0, -1)] + ["0dB"] + [f"+{i}dB" for i
 #    source's format -- both are upmixers that work on any source, confirmed by probing with no
 #    signal present at all.
 #
-# "DTS Virtual:X" (readback "VIRTUAL:X") is shown by the receiver's UI in every Movie/Music/Game
-# submenu, but no working SET command for it was found by probing -- it's recognized so it
-# displays correctly as the current mode, but intentionally left out of SOUND_MODE_SET/GROUPS so
-# it's never offered as a choice that would silently do nothing if picked.
+# "DTS Virtual:X" (readback "VIRTUAL:X") has no MS<mode> command; it can only be picked from the
+# receiver's list. So it is recognized here, but left out of SOUND_MODE_SET/GROUPS.
 
 SOUND_MODE_SET = {
     "Stereo": "STEREO",
@@ -109,6 +224,7 @@ SOUND_MODE_FROM_RAW = {
     "PURE DIRECT": "Pure Direct",
     "AUTO": "Auto",
     "DOLBY AUDIO-DSUR": "Dolby Surround",
+    "DOLBY AUDIO-DD": "Dolby Digital",
     "NEURAL:X": "DTS Neural:X",
     "MCH STEREO": "Multi Ch Stereo",
     "VIRTUAL": "Virtual",
@@ -157,7 +273,23 @@ SOUND_MODE_QUICK_SET = {
 }
 
 
-def _resolved_sound_mode_family(coordinator) -> str | None:
+GENRE_TO_FAMILY = {"MOV": "Movie", "MUS": "Music", "GAM": "Game", "PUR": "Pure"}
+
+
+def _mode_label(name: str) -> str:
+    """Option name for a mode from the receiver's list: "Dolby Audio - Dolby Surround" is long."""
+    return name.removeprefix("Dolby Audio - ")
+
+
+def _mode_list(coordinator: DenonAdvancedAudioCoordinator) -> list[SoundModeEntry]:
+    return coordinator.data.get("sound_mode_list") or []
+
+
+def _active_mode(coordinator: DenonAdvancedAudioCoordinator) -> SoundModeEntry | None:
+    return next((mode for mode in _mode_list(coordinator) if mode.active), None)
+
+
+def _resolved_sound_mode_family(coordinator: DenonAdvancedAudioCoordinator) -> str | None:
     """Best-effort "which quick category is active", with self-healing memory.
 
     The receiver only reports the resolved concrete mode. When that mode uniquely identifies a
@@ -171,6 +303,12 @@ def _resolved_sound_mode_family(coordinator) -> str | None:
     "Pure Direct" (both reliably read back under their own name). "Auto" never does -- it's a
     resolving mode itself -- so it can only be remembered by picking it explicitly.
     """
+    if active := _active_mode(coordinator):
+        family = GENRE_TO_FAMILY[active.genre]
+        coordinator.last_sound_mode_family = family
+        if family == "Pure":
+            coordinator.last_pure_submode = _mode_label(active.name)
+        return family
     raw = (coordinator.data.get("sound_mode") or "").upper()
     current = SOUND_MODE_FROM_RAW.get(raw)
     group = SOUND_MODE_EXCLUSIVE_TO_GROUP.get(current) if current else None
@@ -184,397 +322,51 @@ def _resolved_sound_mode_family(coordinator) -> str | None:
     return None
 
 
-def _db_option_to_value(option: str):
-    if option == "Off":
-        return "0"
-    if option == "0dB":
-        return "80"
-    if option.startswith("+"):
-        return str(80 + int(option[1:-2]))
-    if option.startswith("-"):
-        return str(80 - int(option[1:-2]))
-    return None
-
-
-def _value_to_db_option(value, include_off: bool):
-    if value is None:
-        return None
-    try:
-        n = int(value)
-    except (ValueError, TypeError):
-        return None
-    if n == 0 and include_off:
-        return "Off"
-    db = n - 80
-    if db == 0:
-        return "0dB"
-    return f"+{db}dB" if db > 0 else f"{db}dB"
-
-
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant,
+    entry: DenonConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    coord = hass.data[DOMAIN][entry.entry_id]["coordinator"]
+    coordinator = entry.runtime_data
     async_add_entities(
         [
-            DenonSpeakerPresetSelect(coord, entry.entry_id),
-            DenonRestorerSelect(coord, entry.entry_id),
-            DenonDynamicVolumeSelect(coord, entry.entry_id),
-            DenonReferenceLevelOffsetSelect(coord, entry.entry_id),
-            DenonVolumeScaleSelect(coord, entry.entry_id),
-            DenonVolumeLimitSelect(coord, entry.entry_id),
-            DenonPowerOnLevelSelect(coord, entry.entry_id),
-            DenonMuteLevelSelect(coord, entry.entry_id),
-            DenonNetworkControlSelect(coord, entry.entry_id),
-            DenonMultEQSelect(coord, entry.entry_id),
-            DenonEcoModeSelect(coord, entry.entry_id),
-            DenonPowerOnDefaultSelect(coord, entry.entry_id),
-            DenonOnScreenDisplaySelect(coord, entry.entry_id),
-            DenonAutoStandbyMainSelect(coord, entry.entry_id),
-            DenonAutoStandbyZone2Select(coord, entry.entry_id),
-            DenonFrontDisplayDimmerSelect(coord, entry.entry_id),
-            DenonSoundModeQuickSelect(coord, entry.entry_id),
-            DenonSoundModeSelect(coord, entry.entry_id),
+            *(DenonSelect(coordinator, description) for description in SELECTS),
+            DenonSoundModeQuickSelect(coordinator, SelectEntityDescription(key="sound_mode_quick")),
+            DenonSoundModeSelect(
+                coordinator,
+                SelectEntityDescription(
+                    key="sound_mode_full", entity_registry_enabled_default=False
+                ),
+            ),
         ]
     )
 
 
-class DenonSpeakerPresetSelect(DenonBaseEntity, SelectEntity):
-    _attr_name = "Speaker Preset"
-    _attr_icon = "mdi:surround-sound"
-    _attr_options = SPEAKER_PRESET_OPTIONS
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_speaker_preset"
+class DenonSelect(DenonBaseEntity, SelectEntity):
+    entity_description: DenonSelectDescription
 
     @property
-    def current_option(self):
-        p = self.coordinator.data.get("speaker_preset")
-        return {"1": "Preset 1", "2": "Preset 2"}.get(p)
-
-    async def async_select_option(self, option):
-        await self.coordinator.api.async_set_speaker_preset("1" if option == "Preset 1" else "2")
-        await self.coordinator.async_request_refresh()
-
-
-class DenonRestorerSelect(DenonBaseEntity, SelectEntity):
-    _attr_name = "Restorer"
-    _attr_icon = "mdi:music-circle-outline"
-    _attr_options = RESTORER_OPTIONS
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_restorer"
-
-    @property
-    def current_option(self):
-        return RESTORER_FROM.get(self.coordinator.data.get("restorer") or "")
-
-    async def async_select_option(self, option):
-        v = RESTORER_TO.get(option)
-        if v:
-            await self.coordinator.api.async_set_restorer(v)
-            await self.coordinator.async_request_refresh()
-
-
-class DenonDynamicVolumeSelect(DenonBaseEntity, SelectEntity):
-    _attr_name = "Dynamic Volume"
-    _attr_icon = "mdi:volume-high"
-    _attr_options = DYNVOL_OPTIONS
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_dynamic_volume"
-
-    @property
-    def current_option(self):
-        return DYNVOL_FROM.get(self.coordinator.data.get("dynamic_volume") or "")
-
-    async def async_select_option(self, option):
-        v = DYNVOL_TO.get(option)
-        if v:
-            await self.coordinator.api.async_set_dynamic_volume(v)
-            await self.coordinator.async_request_refresh()
-
-
-class DenonReferenceLevelOffsetSelect(DenonBaseEntity, SelectEntity):
-    _attr_name = "Reference Level Offset"
-    _attr_icon = "mdi:volume-equal"
-    _attr_options = REFLEV_OPTIONS
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_reference_level_offset"
-
-    @property
-    def current_option(self):
-        v = self.coordinator.data.get("reference_level_offset")
-        return REFLEV_FROM.get(v or "")
-
-    async def async_select_option(self, option):
-        v = REFLEV_TO.get(option)
-        if v is not None:
-            await self.coordinator.api.async_set_reference_level_offset(v)
-            await self.coordinator.async_request_refresh()
-
-
-class DenonVolumeScaleSelect(DenonBaseEntity, SelectEntity):
-    _attr_name = "Volume Scale"
-    _attr_icon = "mdi:tune-vertical"
-    _attr_options = VOLUME_SCALE_OPTIONS
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_volume_scale"
-
-    @property
-    def current_option(self):
-        return VOLUME_SCALE_FROM.get(self.coordinator.data.get("volume_scale") or "")
-
-    async def async_select_option(self, option):
-        v = VOLUME_SCALE_TO.get(option)
-        if v:
-            await self.coordinator.api.async_set_volume_scale(v)
-            await self.coordinator.async_request_refresh()
-
-
-class DenonVolumeLimitSelect(DenonBaseEntity, SelectEntity):
-    _attr_name = "Volume Limit"
-    _attr_icon = "mdi:volume-minus"
-    _attr_options = VOLUME_LIMIT_OPTIONS
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_volume_limit"
-
-    @property
-    def current_option(self):
-        return _value_to_db_option(self.coordinator.data.get("volume_limit"), include_off=True)
-
-    async def async_select_option(self, option):
-        v = _db_option_to_value(option)
-        if v is not None:
-            await self.coordinator.api.async_set_volume_limit(v)
-            await self.coordinator.async_request_refresh()
-
-
-class DenonPowerOnLevelSelect(DenonBaseEntity, SelectEntity):
-    _attr_name = "Power On Level"
-    _attr_icon = "mdi:power-standby"
-    _attr_options = PON_OPTIONS
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_power_on_level"
-
-    @property
-    def current_option(self):
-        return _value_to_db_option(
-            self.coordinator.data.get("volume_power_on_level"), include_off=False
-        )
-
-    async def async_select_option(self, option):
-        v = _db_option_to_value(option)
-        if v is not None:
-            await self.coordinator.api.async_set_volume_power_on_level(v)
-            await self.coordinator.async_request_refresh()
-
-
-class DenonMuteLevelSelect(DenonBaseEntity, SelectEntity):
-    _attr_name = "Mute Level"
-    _attr_icon = "mdi:volume-mute"
-    _attr_options = MUTE_LEVEL_OPTIONS
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_mute_level"
-
-    @property
-    def current_option(self):
-        return MUTE_LEVEL_FROM.get(self.coordinator.data.get("volume_mute_level") or "")
-
-    async def async_select_option(self, option):
-        v = MUTE_LEVEL_TO.get(option)
-        if v:
-            await self.coordinator.api.async_set_volume_mute_level(v)
-            await self.coordinator.async_request_refresh()
-
-
-class DenonNetworkControlSelect(DenonBaseEntity, SelectEntity):
-    _attr_name = "Network Control"
-    _attr_icon = "mdi:lan"
-    _attr_options = NETWORK_CONTROL_OPTIONS
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_network_control"
-
-    @property
-    def current_option(self):
-        return NETWORK_CONTROL_FROM.get(self.coordinator.data.get("network_control") or "")
-
-    async def async_select_option(self, option):
-        v = NETWORK_CONTROL_TO.get(option)
-        if v:
-            await self.coordinator.api.async_set_network_control(v)
-            await self.coordinator.async_request_refresh()
-
-
-class DenonMultEQSelect(DenonBaseEntity, SelectEntity):
-    _attr_name = "MultEQ XT32"
-    _attr_icon = "mdi:tune"
-    _attr_options = MULTEQ_OPTIONS
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_multeq"
-
-    @property
-    def current_option(self):
-        return MULTEQ_FROM.get(self.coordinator.data.get("multeq") or "")
-
-    async def async_select_option(self, option):
-        v = MULTEQ_TO.get(option)
-        if v:
-            await self.coordinator.api.async_set_multeq(v)
-            await self.coordinator.async_request_refresh()
-
-
-class DenonEcoModeSelect(DenonBaseEntity, SelectEntity):
-    _attr_name = "ECO Mode"
-    _attr_icon = "mdi:leaf"
-    _attr_options = ECO_MODE_OPTIONS
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_eco_mode"
-
-    @property
-    def current_option(self):
-        return ECO_MODE_FROM.get(self.coordinator.data.get("eco_mode") or "")
-
-    async def async_select_option(self, option):
-        v = ECO_MODE_TO.get(option)
-        if v:
-            await self.coordinator.api.async_set_eco_mode(v)
-            await self.coordinator.async_request_refresh()
-
-
-class DenonPowerOnDefaultSelect(DenonBaseEntity, SelectEntity):
-    _attr_name = "Power On Default"
-    _attr_icon = "mdi:power-standby"
-    _attr_options = POWER_ON_DEFAULT_OPTIONS
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_power_on_default"
-
-    @property
-    def current_option(self):
-        return POWER_ON_DEFAULT_FROM.get(self.coordinator.data.get("eco_power_on_default") or "")
-
-    async def async_select_option(self, option):
-        v = POWER_ON_DEFAULT_TO.get(option)
-        if v:
-            await self.coordinator.api.async_set_power_on_default(v)
-            await self.coordinator.async_request_refresh()
-
-
-class DenonOnScreenDisplaySelect(DenonBaseEntity, SelectEntity):
-    _attr_name = "On Screen Display"
-    _attr_icon = "mdi:monitor"
-    _attr_options = OSD_OPTIONS
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_on_screen_display"
-
-    @property
-    def current_option(self):
-        return OSD_FROM.get(self.coordinator.data.get("eco_on_screen_display") or "")
-
-    async def async_select_option(self, option):
-        v = OSD_TO.get(option)
-        if v:
-            await self.coordinator.api.async_set_on_screen_display(v)
-            await self.coordinator.async_request_refresh()
-
-
-class DenonAutoStandbyMainSelect(DenonBaseEntity, SelectEntity):
-    _attr_name = "Auto Standby Main Zone"
-    _attr_icon = "mdi:sleep"
-    _attr_options = AS_MAIN_OPTIONS
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_auto_standby_main"
-
-    @property
-    def current_option(self):
-        return AS_MAIN_FROM.get(self.coordinator.data.get("eco_auto_standby_main") or "")
-
-    async def async_select_option(self, option):
-        v = AS_MAIN_TO.get(option)
-        if v:
-            await self.coordinator.api.async_set_auto_standby_main(v)
-            await self.coordinator.async_request_refresh()
-
-
-class DenonAutoStandbyZone2Select(DenonBaseEntity, SelectEntity):
-    _attr_name = "Auto Standby Zone 2"
-    _attr_icon = "mdi:sleep"
-    _attr_options = AS_Z2_OPTIONS
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_auto_standby_zone2"
-
-    @property
-    def current_option(self):
-        return AS_Z2_FROM.get(self.coordinator.data.get("eco_auto_standby_zone2") or "")
-
-    async def async_select_option(self, option):
-        v = AS_Z2_TO.get(option)
-        if v:
-            await self.coordinator.api.async_set_auto_standby_zone2(v)
-            await self.coordinator.async_request_refresh()
-
-
-class DenonFrontDisplayDimmerSelect(DenonBaseEntity, SelectEntity):
-    _attr_name = "Front Display"
-    _attr_icon = "mdi:television"
-    _attr_options = FRONT_DISPLAY_OPTIONS
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_front_display"
-
-    @property
-    def current_option(self):
-        return FRONT_DISPLAY_FROM.get(self.coordinator.data.get("front_display_dimmer") or "")
-
-    async def async_select_option(self, option):
-        v = FRONT_DISPLAY_TO.get(option)
-        if v:
-            await self.coordinator.api.async_set_front_display(v)
-            await self.coordinator.async_request_refresh()
+    def current_option(self) -> str | None:
+        description = self.entity_description
+        return description.to_option(self.coordinator.data.get(description.data_key))
+
+    async def async_select_option(self, option: str) -> None:
+        description = self.entity_description
+        value = description.to_value(option)
+        if value is not None:
+            await self._async_write(
+                description.data_key, value, description.set_fn(self.coordinator.api, value)
+            )
 
 
 class DenonSoundModeQuickSelect(DenonBaseEntity, SelectEntity):
-    _attr_name = "Sound Mode (Quick)"
-    _attr_icon = "mdi:surround-sound"
     _attr_options = SOUND_MODE_QUICK_OPTIONS
 
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_sound_mode_quick"
-
     @property
-    def current_option(self):
+    def current_option(self) -> str | None:
         return _resolved_sound_mode_family(self.coordinator)
 
-    async def async_select_option(self, option):
+    async def async_select_option(self, option: str) -> None:
         if option == "Pure":
             # No working "jump to Pure, keep last submode" command exists (MSPURE is a no-op) --
             # send whichever submode was last remembered instead, defaulting to Pure Direct.
@@ -588,24 +380,28 @@ class DenonSoundModeQuickSelect(DenonBaseEntity, SelectEntity):
             # other categories (e.g. Music landing on Stereo), this is the only way to still
             # show "Music" instead of unknown afterwards.
             self.coordinator.last_sound_mode_family = option
+            self.coordinator.async_forget_sound_mode_list()
             await self.coordinator.async_request_refresh()
 
 
 class DenonSoundModeSelect(DenonBaseEntity, SelectEntity):
-    _attr_name = "Sound Mode"
-    _attr_icon = "mdi:surround-sound-5-1"
-    _attr_entity_registry_enabled_default = False
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_sound_mode_full"
-
     @property
-    def options(self):
+    def options(self) -> list[str]:
         raw = (self.coordinator.data.get("sound_mode") or "").upper()
         current = SOUND_MODE_FROM_RAW.get(raw)
-        group = _resolved_sound_mode_family(self.coordinator) if current else None
-        if group:
+        modes = _mode_list(self.coordinator)
+        group = _resolved_sound_mode_family(self.coordinator) if current or modes else None
+        if modes:
+            options = [
+                _mode_label(mode.name)
+                for mode in modes
+                if group is None or GENRE_TO_FAMILY[mode.genre] == group
+            ]
+            if group in (None, "Pure"):
+                options.append("Auto")  # works (MSAUTO), but the receiver does not list it
+            options = list(dict.fromkeys(options))
+            current = self.current_option
+        elif group:
             options = list(SOUND_MODE_GROUPS[group])
         else:
             # Unrecognized, or a resolving mode with no remembered category either. Pure's Auto
@@ -617,22 +413,45 @@ class DenonSoundModeSelect(DenonBaseEntity, SelectEntity):
         return options
 
     @property
-    def current_option(self):
+    def current_option(self) -> str | None:
+        if active := _active_mode(self.coordinator):
+            return _mode_label(active.name)
         raw = self.coordinator.data.get("sound_mode")
         return SOUND_MODE_FROM_RAW.get((raw or "").upper())
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, Any]:
         raw = (self.coordinator.data.get("sound_mode") or "").upper()
         return {
             "raw_sound_mode": raw or None,
             "mode_group": _resolved_sound_mode_family(self.coordinator),
         }
 
-    async def async_select_option(self, option):
+    async def async_select_option(self, option: str) -> None:
+        family = _resolved_sound_mode_family(self.coordinator)
+        active = _active_mode(self.coordinator)
+        # The same mode is usually listed in several categories: stay in the current one.
+        listed = sorted(
+            (
+                mode
+                for mode in _mode_list(self.coordinator)
+                if mode.genre != "PUR" and _mode_label(mode.name) == option
+            ),
+            key=lambda mode: GENRE_TO_FAMILY[mode.genre] != family,
+        )
+        if listed:
+            mode = listed[0]
+            await self.coordinator.api.async_select_sound_mode(
+                mode.genre, mode.name, switch_genre=not active or active.genre != mode.genre
+            )
+            self.coordinator.last_sound_mode_family = GENRE_TO_FAMILY[mode.genre]
+            self.coordinator.async_forget_sound_mode_list()
+            await self.coordinator.async_request_refresh()
+            return
         v = SOUND_MODE_SET.get(option)
         if v:
             await self.coordinator.api.async_set_sound_mode(v)
+            self.coordinator.async_forget_sound_mode_list()
             if option in SOUND_MODE_GROUPS["Pure"]:
                 # "Auto" never reads back under its own name (it's a resolving mode itself), so
                 # picking it explicitly is the only way the Quick select's Pure button can ever

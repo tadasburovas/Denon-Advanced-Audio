@@ -57,3 +57,45 @@ async def test_unreachable_raises(hass, coordinator, config_entry):
         pytest.raises(HomeAssistantError, match="gone"),
     ):
         await _call(hass, config_entry, "turn_off")
+
+
+def _zone3(hass, entry):
+    return er.async_get(hass).async_get_entity_id(
+        "switch", "denon_advanced_audio", f"{entry.entry_id}_zone_power_zone3"
+    )
+
+
+async def test_missing_zone_leftover_is_removed(hass, receiver, now_playing, config_entry):
+    er.async_get(hass).async_get_or_create(
+        "switch",
+        "denon_advanced_audio",
+        f"{config_entry.entry_id}_zone_power_zone3",
+        config_entry=config_entry,
+    )
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert _zone3(hass, config_entry) is None
+
+
+async def test_leftover_is_kept_if_zones_could_not_be_read(
+    hass, receiver, now_playing, config_entry
+):
+    er.async_get(hass).async_get_or_create(
+        "switch",
+        "denon_advanced_audio",
+        f"{config_entry.entry_id}_zone_power_zone3",
+        config_entry=config_entry,
+    )
+    del receiver.xml[("globals", "4")]
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert _zone3(hass, config_entry)
+
+
+async def test_zone_reported_later_is_added(hass, coordinator, receiver, config_entry):
+    assert _zone3(hass, config_entry) is None
+    receiver.xml[("globals", "4")] += "<Zone3><Power>1</Power></Zone3>"
+    for _ in range(2):
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+    assert hass.states.get(_zone3(hass, config_entry)).state == "on"

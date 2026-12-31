@@ -57,3 +57,22 @@ async def test_zone_power_http_error_is_ha_error(api, receiver):
     receiver.online = False
     with pytest.raises(HomeAssistantError):
         await api.async_set_zone_power("MainZone", True)
+
+
+async def test_unreadable_power_state_is_not_reported_as_off(api, receiver):
+    receiver.online = False
+    with pytest.raises(HomeAssistantError, match="could not read the power state"):
+        await api.async_set_restorer("3")
+
+
+async def test_all_zones_off_is_reported(api, receiver):
+    receiver.xml[("globals", "4")] = "<MainZone><Power>3</Power></MainZone>"
+    with pytest.raises(HomeAssistantError, match="no zone powered on"):
+        await api.async_set_restorer("3")
+
+
+async def test_names_are_unescaped(api, receiver):
+    receiver.xml[("globals", "6")] = "<MainZone>TV &amp; Sub</MainZone>"
+    receiver.xml[("network", "6")] = "<CurrentName>Tom&apos;s AVR</CurrentName>"
+    assert (await api.async_get_zone_names())["main"] == "TV & Sub"
+    assert (await api.async_get_device_info())["name"] == "Tom's AVR"

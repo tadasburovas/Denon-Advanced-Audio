@@ -1,12 +1,15 @@
 from __future__ import annotations
 
-from homeassistant.components.sensor import SensorEntity
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity import EntityCategory
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
 
-from .const import DOMAIN
+from homeassistant.components.sensor import SensorEntity, SensorEntityDescription
+from homeassistant.const import EntityCategory
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+from .coordinator import DenonConfigEntry
 from .entity import DenonBaseEntity
 from .telnet import NO_SIGNAL
 
@@ -15,7 +18,7 @@ DHCP_MAP = {"1": "On", "2": "Off"}
 DIAG_MAP = {"1": "OK", "2": "Failed", "3": "OK"}
 
 
-def category_from_sysda(sysda):
+def category_from_sysda(sysda: str | None) -> str | None:
     if not sysda:
         return None
     s = sysda.upper().strip()
@@ -44,7 +47,7 @@ def category_from_sysda(sysda):
     return sysda.strip().title()
 
 
-def channels_from_sysda(sysda):
+def channels_from_sysda(sysda: str | None) -> str | None:
     if not sysda:
         return None
     s = sysda.upper()
@@ -63,7 +66,9 @@ def channels_from_sysda(sysda):
     return None
 
 
-def compute_output_channels(sound_mode, input_channels, has_sub=True):
+def compute_output_channels(
+    sound_mode: str | None, input_channels: str | None, has_sub: bool = True
+) -> str | None:
     if not sound_mode:
         return input_channels
     m = sound_mode.upper()
@@ -84,356 +89,159 @@ def compute_output_channels(sound_mode, input_channels, has_sub=True):
     return input_channels or f"2{sub}"
 
 
-async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
-) -> None:
-    coord = hass.data[DOMAIN][entry.entry_id]["coordinator"]
-    async_add_entities(
-        [
-            DenonIpAddressSensor(coord, entry.entry_id),
-            DenonMacEthernetSensor(coord, entry.entry_id),
-            DenonMacWifiSensor(coord, entry.entry_id),
-            DenonConnectionSensor(coord, entry.entry_id),
-            DenonDhcpSensor(coord, entry.entry_id),
-            DenonPhysicalConnectionSensor(coord, entry.entry_id),
-            DenonRouterAccessSensor(coord, entry.entry_id),
-            DenonInternetAccessSensor(coord, entry.entry_id),
-            DenonAudioFormatSensor(coord, entry.entry_id),
-            DenonAudioCategorySensor(coord, entry.entry_id),
-            DenonSampleRateSensor(coord, entry.entry_id),
-            DenonVideoInputResSensor(coord, entry.entry_id),
-            DenonVideoOutputResSensor(coord, entry.entry_id),
-            DenonVideoScalingSensor(coord, entry.entry_id),
-            DenonSoundModeSensor(coord, entry.entry_id),
-            DenonInputSignalTypeSensor(coord, entry.entry_id),
-            DenonOutputChannelsSensor(coord, entry.entry_id),
-        ]
+def _mac(raw: str | None) -> str | None:
+    if raw and len(raw) == 12:
+        return ":".join(raw[i : i + 2] for i in range(0, 12, 2))
+    return raw
+
+
+def _resolution_rank(res: str) -> int:
+    if "480" in res:
+        return 1
+    if "576" in res:
+        return 2
+    if "720" in res:
+        return 3
+    if "1080" in res:
+        return 4
+    if "2160" in res or "4K" in res:
+        return 5
+    if "4320" in res or "8K" in res:
+        return 6
+    return 0
+
+
+def _video_scaling(data: dict[str, Any]) -> str | None:
+    video_in, video_out = data.get("video_input_res"), data.get("video_output_res")
+    if not video_in or not video_out:
+        return None  # no telnet answer: unknown, not "no signal"
+    if video_in == NO_SIGNAL:
+        return NO_SIGNAL if video_out == NO_SIGNAL else "TV Audio (ARC)"
+    if video_in == video_out:
+        return "Passthrough"
+    rank_in, rank_out = _resolution_rank(video_in), _resolution_rank(video_out)
+    if rank_out > rank_in:
+        return "Upscaling"
+    if rank_out < rank_in:
+        return "Downscaling"
+    return "Different"
+
+
+def _video_output_attributes(data: dict[str, Any]) -> dict[str, Any]:
+    video_in, video_out = data.get("video_input_res"), data.get("video_output_res")
+    return {
+        "input_res": video_in,
+        "output_res": video_out,
+        "passthrough": video_in not in (None, NO_SIGNAL) and video_in == video_out,
+    }
+
+
+def _has_subwoofer(data: dict[str, Any]) -> bool:
+    return data.get("subwoofer_level_1") is not None or data.get("subwoofer_level_2") is not None
+
+
+def _output_channels(data: dict[str, Any]) -> str | None:
+    return compute_output_channels(
+        data.get("sound_mode"),
+        channels_from_sysda(data.get("audio_format_raw")),
+        has_sub=_has_subwoofer(data),
     )
 
 
-class _DenonDiagSensorBase(DenonBaseEntity, SensorEntity):
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
-
-
-class DenonIpAddressSensor(_DenonDiagSensorBase):
-    _attr_name = "IP Address"
-    _attr_icon = "mdi:ip-network"
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_ip_address"
-
-    @property
-    def native_value(self):
-        return self.coordinator.data.get("network_ip")
-
-
-class DenonMacEthernetSensor(_DenonDiagSensorBase):
-    _attr_name = "MAC Address (Ethernet)"
-    _attr_icon = "mdi:ethernet"
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_mac_ethernet"
-
-    @property
-    def native_value(self):
-        mac = self.coordinator.data.get("network_mac_ethernet")
-        if mac and len(mac) == 12:
-            mac = ":".join(mac[i : i + 2] for i in range(0, 12, 2))
-        return mac
-
-
-class DenonMacWifiSensor(_DenonDiagSensorBase):
-    _attr_name = "MAC Address (Wi-Fi)"
-    _attr_icon = "mdi:wifi"
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_mac_wifi"
-
-    @property
-    def native_value(self):
-        mac = self.coordinator.data.get("network_mac_wifi")
-        if mac and len(mac) == 12:
-            mac = ":".join(mac[i : i + 2] for i in range(0, 12, 2))
-        return mac
-
-
-class DenonConnectionSensor(_DenonDiagSensorBase):
-    _attr_name = "Connection Type"
-    _attr_icon = "mdi:lan-connect"
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_connection_type"
-
-    @property
-    def native_value(self):
-        v = self.coordinator.data.get("network_connection")
-        return CONNECTION_MAP.get(v, v)
-
-
-class DenonDhcpSensor(_DenonDiagSensorBase):
-    _attr_name = "DHCP"
-    _attr_icon = "mdi:ip-network-outline"
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_dhcp"
-
-    @property
-    def native_value(self):
-        v = self.coordinator.data.get("network_dhcp")
-        return DHCP_MAP.get(v, v)
-
-
-class DenonPhysicalConnectionSensor(_DenonDiagSensorBase):
-    _attr_name = "Physical Connection"
-    _attr_icon = "mdi:ethernet-cable"
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_physical_connection"
-
-    @property
-    def native_value(self):
-        v = self.coordinator.data.get("diag_physical")
-        return DIAG_MAP.get(v, v)
-
-
-class DenonRouterAccessSensor(_DenonDiagSensorBase):
-    _attr_name = "Router Access"
-    _attr_icon = "mdi:router-wireless"
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_router_access"
-
-    @property
-    def native_value(self):
-        v = self.coordinator.data.get("diag_router")
-        return DIAG_MAP.get(v, v)
-
-
-class DenonInternetAccessSensor(_DenonDiagSensorBase):
-    _attr_name = "Internet Access"
-    _attr_icon = "mdi:web"
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_internet_access"
-
-    @property
-    def native_value(self):
-        v = self.coordinator.data.get("diag_internet")
-        return DIAG_MAP.get(v, v)
-
-
-class _DenonNowPlayingSensorBase(DenonBaseEntity, SensorEntity):
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
-
-
-class DenonAudioFormatSensor(_DenonNowPlayingSensorBase):
-    _attr_name = "Audio Format"
-    _attr_icon = "mdi:dolby"
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_audio_format"
-
-    @property
-    def native_value(self):
-        return self.coordinator.data.get("audio_format_raw")
-
-    @property
-    def extra_state_attributes(self):
-        return {
-            "signal_code": self.coordinator.data.get("audio_signal_code"),
-            "signal_category_raw": self.coordinator.data.get("audio_category"),
-            "sample_rate": self.coordinator.data.get("audio_sample_rate"),
-        }
-
-
-class DenonAudioCategorySensor(_DenonNowPlayingSensorBase):
-    _attr_name = "Audio Category"
-    _attr_icon = "mdi:surround-sound"
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_audio_category"
-
-    @property
-    def native_value(self):
-        sysda = self.coordinator.data.get("audio_format_raw")
-        derived = category_from_sysda(sysda)
-        if derived:
-            return derived
-        return self.coordinator.data.get("audio_category")
-
-    @property
-    def extra_state_attributes(self):
-        return {
-            "signal_code": self.coordinator.data.get("audio_signal_code"),
-            "category_from_ssinfaissig": self.coordinator.data.get("audio_category"),
-            "sysda_raw": self.coordinator.data.get("audio_format_raw"),
-        }
-
-
-class DenonSampleRateSensor(_DenonNowPlayingSensorBase):
-    _attr_name = "Audio Sample Rate"
-    _attr_icon = "mdi:sine-wave"
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_audio_sample_rate"
-
-    @property
-    def native_value(self):
-        return self.coordinator.data.get("audio_sample_rate")
-
-
-class DenonVideoInputResSensor(_DenonNowPlayingSensorBase):
-    _attr_name = "Video Input Resolution"
-    _attr_icon = "mdi:video-input-hdmi"
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_video_input_res"
-
-    @property
-    def native_value(self):
-        v = self.coordinator.data.get("video_input_res")
-        return v if v else NO_SIGNAL
-
-
-class DenonVideoOutputResSensor(_DenonNowPlayingSensorBase):
-    _attr_name = "Video Output Resolution"
-    _attr_icon = "mdi:television"
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_video_output_res"
-
-    @property
-    def native_value(self):
-        v = self.coordinator.data.get("video_output_res")
-        return v if v else NO_SIGNAL
-
-    @property
-    def extra_state_attributes(self):
-        vi = self.coordinator.data.get("video_input_res")
-        vo = self.coordinator.data.get("video_output_res")
-        return {
-            "input_res": vi,
-            "output_res": vo,
-            "passthrough": (vi is not None and vi != NO_SIGNAL and vi == vo),
-        }
-
-
-class DenonVideoScalingSensor(_DenonNowPlayingSensorBase):
-    _attr_name = "Video Scaling"
-    _attr_icon = "mdi:arrow-expand-vertical"
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_video_scaling"
-
-    @staticmethod
-    def _rank(res):
-        if not res:
-            return 0
-        if "480" in res:
-            return 1
-        if "576" in res:
-            return 2
-        if "720" in res:
-            return 3
-        if "1080" in res:
-            return 4
-        if "2160" in res or "4K" in res:
-            return 5
-        if "4320" in res or "8K" in res:
-            return 6
-        return 0
-
-    @property
-    def native_value(self):
-        vi = self.coordinator.data.get("video_input_res")
-        vo = self.coordinator.data.get("video_output_res")
-        vi_active = vi not in (None, NO_SIGNAL)
-        vo_active = vo not in (None, NO_SIGNAL)
-        if not vi_active and vo_active:
-            return "TV Audio (ARC)"
-        if not vi_active and not vo_active:
-            return NO_SIGNAL
-        if vi == vo:
-            return "Passthrough"
-        ri, ro = self._rank(vi), self._rank(vo)
-        if ro > ri:
-            return "Upscaling"
-        if ro < ri:
-            return "Downscaling"
-        return "Different"
-
-
-class DenonSoundModeSensor(_DenonNowPlayingSensorBase):
-    _attr_name = "Sound Mode"
-    _attr_icon = "mdi:surround-sound-5-1"
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_sound_mode"
-
-    @property
-    def native_value(self):
-        v = self.coordinator.data.get("sound_mode")
-        return v if v else None
-
-
-class DenonInputSignalTypeSensor(_DenonNowPlayingSensorBase):
-    _attr_name = "Input Signal Type"
-    _attr_icon = "mdi:cable-data"
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_input_signal_type"
-
-    @property
-    def native_value(self):
-        v = self.coordinator.data.get("input_signal_type")
-        return v if v else None
-
-
-class DenonOutputChannelsSensor(_DenonNowPlayingSensorBase):
-    _attr_name = "Output Channels (Estimated)"
-    _attr_icon = "mdi:speaker-multiple"
-    _attr_entity_registry_enabled_default = False
-
-    def __init__(self, coord, entry_id):
-        super().__init__(coord, entry_id)
-        self._attr_unique_id = f"{entry_id}_output_channels"
-
-    def _has_sub(self) -> bool:
-        return (
-            self.coordinator.data.get("subwoofer_level_1") is not None
-            or self.coordinator.data.get("subwoofer_level_2") is not None
-        )
-
-    @property
-    def native_value(self):
-        sysda = self.coordinator.data.get("audio_format_raw")
-        source_ch = channels_from_sysda(sysda)
-        mode = self.coordinator.data.get("sound_mode")
-        return compute_output_channels(mode, source_ch, has_sub=self._has_sub())
-
-    @property
-    def extra_state_attributes(self):
-        sysda = self.coordinator.data.get("audio_format_raw")
-        return {
-            "source_channels": channels_from_sysda(sysda),
-            "sound_mode": self.coordinator.data.get("sound_mode"),
-            "subwoofer_detected": self._has_sub(),
+@dataclass(frozen=True, kw_only=True)
+class DenonSensorDescription(SensorEntityDescription):
+    value_fn: Callable[[dict[str, Any]], str | None]
+    attributes_fn: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+    entity_category: EntityCategory | None = EntityCategory.DIAGNOSTIC
+
+
+def _mapped(key: str, data_key: str, values: dict[str, str]) -> DenonSensorDescription:
+    """Describe a sensor with coded values; an unknown code is shown as it is."""
+    return DenonSensorDescription(
+        key=key, value_fn=lambda data: values.get(data.get(data_key), data.get(data_key))
+    )
+
+
+SENSORS = (
+    DenonSensorDescription(key="ip_address", value_fn=lambda data: data.get("network_ip")),
+    DenonSensorDescription(
+        key="mac_ethernet", value_fn=lambda data: _mac(data.get("network_mac_ethernet"))
+    ),
+    DenonSensorDescription(
+        key="mac_wifi", value_fn=lambda data: _mac(data.get("network_mac_wifi"))
+    ),
+    _mapped("connection_type", "network_connection", CONNECTION_MAP),
+    _mapped("dhcp", "network_dhcp", DHCP_MAP),
+    _mapped("physical_connection", "diag_physical", DIAG_MAP),
+    _mapped("router_access", "diag_router", DIAG_MAP),
+    _mapped("internet_access", "diag_internet", DIAG_MAP),
+    DenonSensorDescription(
+        key="audio_format",
+        value_fn=lambda data: data.get("audio_format_raw"),
+        attributes_fn=lambda data: {
+            "signal_code": data.get("audio_signal_code"),
+            "signal_category_raw": data.get("audio_category"),
+            "sample_rate": data.get("audio_sample_rate"),
+        },
+    ),
+    DenonSensorDescription(
+        key="audio_category",
+        value_fn=lambda data: (
+            category_from_sysda(data.get("audio_format_raw")) or data.get("audio_category")
+        ),
+        attributes_fn=lambda data: {
+            "signal_code": data.get("audio_signal_code"),
+            "category_from_ssinfaissig": data.get("audio_category"),
+            "sysda_raw": data.get("audio_format_raw"),
+        },
+    ),
+    DenonSensorDescription(
+        key="audio_sample_rate", value_fn=lambda data: data.get("audio_sample_rate")
+    ),
+    DenonSensorDescription(
+        key="video_input_res", value_fn=lambda data: data.get("video_input_res") or None
+    ),
+    DenonSensorDescription(
+        key="video_output_res",
+        value_fn=lambda data: data.get("video_output_res") or None,
+        attributes_fn=_video_output_attributes,
+    ),
+    DenonSensorDescription(key="video_scaling", value_fn=_video_scaling),
+    DenonSensorDescription(key="sound_mode", value_fn=lambda data: data.get("sound_mode") or None),
+    DenonSensorDescription(
+        key="input_signal_type", value_fn=lambda data: data.get("input_signal_type") or None
+    ),
+    DenonSensorDescription(
+        key="output_channels",
+        entity_registry_enabled_default=False,
+        value_fn=_output_channels,
+        attributes_fn=lambda data: {
+            "source_channels": channels_from_sysda(data.get("audio_format_raw")),
+            "sound_mode": data.get("sound_mode"),
+            "subwoofer_detected": _has_subwoofer(data),
             "is_derived": True,
             "note": "Estimated from format/mode heuristics; not reported by the receiver.",
-        }
+        },
+    ),
+)
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: DenonConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    async_add_entities(DenonSensor(entry.runtime_data, description) for description in SENSORS)
+
+
+class DenonSensor(DenonBaseEntity, SensorEntity):
+    entity_description: DenonSensorDescription
+
+    @property
+    def native_value(self) -> str | None:
+        return self.entity_description.value_fn(self.coordinator.data)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        attributes_fn = self.entity_description.attributes_fn
+        return attributes_fn(self.coordinator.data) if attributes_fn else None

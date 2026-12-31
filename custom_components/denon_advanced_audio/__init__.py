@@ -2,21 +2,20 @@ from __future__ import annotations
 
 import logging
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import DenonAdvancedAudioApi
-from .const import CONF_BASE_URL, CONF_VERIFY_SSL, DOMAIN
-from .coordinator import DenonAdvancedAudioCoordinator
+from .const import CONF_BASE_URL, CONF_VERIFY_SSL
+from .coordinator import DenonAdvancedAudioCoordinator, DenonConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS: list[str] = ["select", "switch", "number", "sensor"]
+PLATFORMS = [Platform.NUMBER, Platform.SELECT, Platform.SENSOR, Platform.SWITCH]
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    from homeassistant.helpers.aiohttp_client import async_get_clientsession
-
+async def async_setup_entry(hass: HomeAssistant, entry: DenonConfigEntry) -> bool:
     session = async_get_clientsession(hass, verify_ssl=entry.data[CONF_VERIFY_SSL])
     api = DenonAdvancedAudioApi(
         base_url=entry.data[CONF_BASE_URL],
@@ -31,15 +30,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     except Exception as err:
         _LOGGER.warning("Could not retrieve Denon device info: %s", err)
 
-    hass.data.setdefault(DOMAIN, {})
-    hass.data[DOMAIN][entry.entry_id] = {"api": api, "coordinator": coordinator}
+    entry.runtime_data = coordinator
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
-    if ok:
-        hass.data[DOMAIN].pop(entry.entry_id)
-    return ok
+async def async_unload_entry(hass: HomeAssistant, entry: DenonConfigEntry) -> bool:
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)

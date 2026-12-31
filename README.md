@@ -15,7 +15,7 @@ Home Assistant custom integration exposing the **advanced Denon AVR settings** t
 - **Speaker & Audyssey** – Speaker Preset 1 / 2, MultEQ XT32 (Reference / L/R Bypass / Flat / Off), Dynamic EQ, Dynamic Volume (Off / Light / Medium / Heavy), Reference Level Offset (0 / 5 / 10 / 15 dB), LFC and Containment Amount (1–7).
 - **Volume** – Volume Scale, Volume Limit, Power On Level, Mute Level.
 - **Audio** – Restorer, Subwoofer Level 1 / 2 (−12.0 … +12.0 dB in 0.5 dB steps), Auto Lip Sync, Audio Delay (0–999 ms).
-- **Sound mode** – a quick selector mirroring the receiver's Movie / Music / Game / Pure buttons, and a full selector of the individual modes (Stereo, Direct, Pure Direct, Auto, Dolby Surround, DTS Neural:X, Multi Ch Stereo, Virtual, Mono Movie, Rock Arena, Jazz Club, Matrix, Video Game). Verified against a real AVR-X3700H, not guessed from protocol docs.
+- **Sound mode** – a quick selector mirroring the receiver's Movie / Music / Game / Pure buttons, and a full selector of the individual modes, taken from the receiver's own list for the current source and signal (e.g. Stereo, Dolby Surround, DTS Neural:X, DTS Virtual:X, Multi Ch Stereo). Verified against a real AVR-X3700H, not guessed from protocol docs.
 - **Now Playing quality** – audio format (e.g. `Dolby Atmos`, `DTS:X`, `PCM`), signal category, sample rate, video input/output resolution and scaling – handy to confirm that Atmos, DTS:X or 4K passthrough actually reaches the AVR.
 - **Zone power** – Main Zone and Zone 2–4 power switches named after your custom zone names (e.g. "Kitchen Power"); Zones 3 / 4 only where the model has them.
 - **ECO / General** – ECO Mode, Power On Default, On Screen Display, Auto Standby (Main Zone and Zone 2), Front Display brightness.
@@ -62,7 +62,7 @@ Other Denon AVR-X and AVC receivers that expose the standard `/ajax/` web contro
 
    | Field | Description |
    |---|---|
-   | Base URL | The receiver's web control URL, e.g. `https://192.168.1.100:10443` (see below) |
+   | Base URL | The receiver's web control URL, e.g. `https://192.168.1.100:10443` (see below). With only an IP address, ports 10443 and 8080 are tried |
    | Verify SSL certificate | Leave off for the receiver's self-signed certificate; turn on only behind a reverse proxy with a valid certificate |
 
 The device name and model are read from the receiver automatically.
@@ -101,8 +101,8 @@ Change the receiver address (e.g. after its IP changed) with **Reconfigure** (�
 | Auto Lip Sync | switch | | ✅ |
 | Audio Delay | number | 0–999 ms | ✅ |
 | Sound Mode (Quick) | select | Movie / Music / Game / Pure | ✅ |
-| Sound Mode | select | Individual modes, narrowed to the active category | ❌ |
-| Main Zone / Zone 2–4 Power | switch | Named after the AVR's zone names; Zones 3 / 4 unavailable on models without them | ✅ |
+| Sound Mode | select | Modes the receiver offers for the current source, narrowed to the active category | ❌ |
+| Main Zone / Zone 2–4 Power | switch | Named after the AVR's zone names; Zones 3 / 4 only on models that have them | ✅ |
 | ECO Mode | select | On / Auto / Off | ✅ |
 | Power On Default | select | Last / On / Auto / Off | ✅ |
 | On Screen Display | select | Always On / Auto / Off | ✅ |
@@ -126,8 +126,8 @@ Diagnostic sensors appear in the collapsed **Diagnostic** section of the device 
 
 ## Data updates
 
-- All entities are refreshed every **30 seconds** in a single poll over HTTP.
-- The Now Playing sensors add one short telnet connection (about 1 second) per poll: four queries, then the socket is closed.
+- Entities are refreshed every **30 seconds** in a single poll over HTTP; zone names and the network sensors every **10 minutes**. A changed setting is shown as soon as the receiver accepts it.
+- The Now Playing sensors add one short telnet connection (about 1 second) per poll, then the socket is closed. After a sound mode or signal change, and every 5 minutes, one poll takes 2–3 seconds longer to read the list of sound modes.
 - If the receiver does not answer at all, its entities become **unavailable** until the next successful poll.
 - Some values are empty while the receiver is in standby; they fill in on the next poll after it is powered on.
 
@@ -175,9 +175,8 @@ actions:
 - **Dynamic Volume / Dynamic EQ** cannot be changed in DIRECT / PURE DIRECT; the integration leaves them unchanged (info log, no error).
 - The update interval is fixed at 30 seconds (no option yet).
 - The receiver accepts only **one telnet connection at a time**. If the built-in `denonavr` integration also uses telnet, the Now Playing sensors can miss polls: the last value is kept for two of them, then they report unknown until telnet answers again. Disable telnet in `denonavr` (**Settings → Devices & services → Denon → Configure**) to avoid it.
-- **Sound Mode (Quick)** cannot always tell the category of a mode shared by several categories (Stereo, Dolby Surround, DTS Neural:X, Multi Ch Stereo, Virtual); it then keeps showing the last known category. This memory does not survive a Home Assistant restart. See [Technical details](#technical-details).
-- **DTS Virtual:X** is shown when active but cannot be selected (no working command was found).
-- Zone 3 / Zone 4 switches are unavailable on models without those zones (e.g. the AVR-X3700H has Main Zone and Zone 2 only).
+- The options of **Sound Mode** change with the source and signal, so an automation can pick only a mode the receiver offers at that moment.
+- Zone 3 / Zone 4 switches are created only if the receiver reports those zones (e.g. the AVR-X3700H has Main Zone and Zone 2 only).
 
 ## Troubleshooting
 
@@ -190,6 +189,10 @@ actions:
 ### "Did not return a valid Speaker Preset response"
 
 Open `/ajax/speakers/get_config?type=11` on the Base URL in a browser; you should get XML like `<SpeakerPreset>1</SpeakerPreset>`. Very old models may not support this endpoint.
+
+### Reporting a problem
+
+Attach the diagnostics file to the issue: **Settings → Devices & services → Denon Advanced Audio → ⋮ → Download diagnostics**. IP and MAC addresses and the receiver and zone names are removed from it.
 
 ### Some entities show unknown
 
@@ -234,7 +237,8 @@ The integration uses the Denon web control API over **HTTP(S)** – the same `/a
 - HTTP works over reverse proxies with HTTPS.
 - Setting changes are skipped when all zones are off, which prevents receiver API lock-ups.
 - Zone power uses telnet first: the `/ajax/` `Power=1` request is sometimes accepted (HTTP 200) but ignored in standby. HTTP is the fallback. Per-zone commands are used, never `PWON`, so turning on the Main Zone does not also turn on Zone 2.
-- If telnet is unavailable, the Now Playing sensors keep their last value for two polls and then report unknown (the two video resolution sensors: No signal), while everything else keeps working.
+- If telnet is unavailable, the Now Playing sensors keep their last value for two polls and then report unknown, while everything else keeps working.
+- If only HTTP is unavailable, the settings keep their last value for two polls and then report unknown (zone switches: unavailable).
 
 </details>
 
@@ -274,11 +278,13 @@ Value encodings:
 <details>
 <summary>Sound mode logic</summary>
 
-Both sound mode entities are set via telnet (`MS<mode>`). The mode list and grouping were verified on an AVR-X3700H against its own Sound Mode UI, which groups modes into Movie, Music, Game and Pure. Movie / Music / Game share a common pool of modes plus 1–3 exclusive to each; Pure has its own three (Direct, Pure Direct, Auto).
+The receiver publishes its modes for the current source and signal (`OPSMLALL ?`), grouped into Movie, Music, Game and Pure, with the active one marked. Both entities follow that list; a listed mode is picked by its position (`OPSML <nn>`), Pure modes and categories by `MS<mode>`. The "Dolby Audio - " prefix is left out of the option names.
+
+If the list is not available, a built-in table is used, as described below. Its modes and grouping were verified on an AVR-X3700H against its own Sound Mode UI, which groups modes into Movie, Music, Game and Pure. Movie / Music / Game share a common pool of modes plus 1–3 exclusive to each; Pure has its own three (Direct, Pure Direct, Auto).
 
 - **Sound Mode (Quick)** – for Movie / Music / Game the receiver jumps to the mode last used in that category. Pure has no category command (`MSPURE` is a no-op), so the integration remembers which of Direct / Pure Direct / Auto you last used and sends that (Pure Direct if nothing is remembered yet).
 - **Auto** is not a fixed state: it resolves to whatever processing fits the content (Auto with PCM reads back as "Dolby Audio - Dolby Surround"). Selecting it explicitly is the only way the integration can learn you use it.
-- The category shown is certain only when the active mode belongs to one category (e.g. Mono Movie → Movie, Direct → Pure). For modes reachable from several categories (Stereo, Dolby Surround, DTS Neural:X, Multi Ch Stereo, Virtual) the receiver does not say which produced them, so the last picked or inferred category is kept. This memory and the remembered Pure submode are lost on restart and can go stale after mode changes made outside Home Assistant; they re-sync when an unambiguous mode is seen.
+- The category shown is certain only when the active mode belongs to one category (e.g. Mono Movie → Movie, Direct → Pure). For modes reachable from several categories (Stereo, Dolby Surround, DTS Neural:X, Multi Ch Stereo, Virtual) the mode alone does not say which produced them, so without the list the last picked or inferred category is kept. This memory and the remembered Pure submode are lost on restart and can go stale after mode changes made outside Home Assistant; they re-sync when an unambiguous mode is seen.
 - **Sound Mode** (disabled by default) offers the modes of the active category when it is known, otherwise the shared Movie / Music / Game modes.
 
 </details>

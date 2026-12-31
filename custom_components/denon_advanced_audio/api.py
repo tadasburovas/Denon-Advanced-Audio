@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import html
 import logging
 import re
 from collections.abc import Awaitable, Callable
@@ -24,7 +25,7 @@ class DenonAdvancedAudioApi:
 
         self._telnet = DenonTelnetClient(extract_host(base_url))
         # Set by every successful HTTP answer; async_get_all() clears it to detect a lost receiver.
-        self._http_answered = False
+        self.http_answered = False
 
     def _ssl_context(self) -> bool:
         return True if self.verify_ssl else False
@@ -40,7 +41,7 @@ class DenonAdvancedAudioApi:
                 async with s.get(url, ssl=self._ssl_context()) as r:
                     r.raise_for_status()
                     text = await r.text()
-        self._http_answered = True
+        self.http_answered = True
         return text
 
     async def _ajax_get(self, path: str, xml_type: int) -> str:
@@ -49,6 +50,11 @@ class DenonAdvancedAudioApi:
 
     async def _require_zone_powered(self, action: str) -> None:
         zp = await self.async_get_zone_power()
+        if all(v is None for v in zp.values()):
+            raise HomeAssistantError(
+                f"Cannot {action}: could not read the power state from the receiver. "
+                "Check that it is reachable and try again."
+            )
         any_on = any(v == "1" for v in zp.values() if v is not None)
         if not any_on:
             raise HomeAssistantError(
@@ -122,7 +128,8 @@ class DenonAdvancedAudioApi:
         m = re.search(rf'<{tag}[^>]*\bgray="(\d+)"[^>]*>', text)
         return m.group(1) if m else None
 
-    async def _audyssey_set(self, tag: str, value: str) -> None:
+    async def _audyssey_set(self, tag: str, value: str) -> bool:
+        """Return False if the setting stayed greyed out and was left alone."""
         await self._require_zone_powered("change this setting")
         loop = asyncio.get_running_loop()
         deadline = loop.time() + self.AUDYSSEY_WAIT_S
@@ -132,7 +139,7 @@ class DenonAdvancedAudioApi:
             gray = self._extract_gray(text, tag)
             if current == value:
                 _LOGGER.debug("Audyssey %s already %s, nothing to send", tag, value)
-                return
+                return True
             if gray in (None, "0"):
                 break
             if loop.time() >= deadline:
@@ -144,7 +151,7 @@ class DenonAdvancedAudioApi:
                     current,
                     value,
                 )
-                return
+                return False
             await asyncio.sleep(self.AUDYSSEY_POLL_S)
         try:
             await self._ajax_set("audio", 9, f"<{tag}>{value}</{tag}>", check_power=False)
@@ -152,8 +159,9 @@ class DenonAdvancedAudioApi:
             # The receiver sometimes applies the value and still answers 500: check before failing.
             if self._extract(await self._ajax_get_safe("audio", 9), tag) == value:
                 _LOGGER.debug("Audyssey %s set to %s despite an error answer", tag, value)
-                return
+                return True
             raise
+        return True
 
     async def _ajax_get_safe(self, path: str, xml_type: int) -> str:
         try:
@@ -292,23 +300,23 @@ class DenonAdvancedAudioApi:
             ),
         }
 
-    async def async_set_multeq(self, value: str):
-        await self._audyssey_set("MultEQ", value)
+    async def async_set_multeq(self, value: str) -> bool:
+        return await self._audyssey_set("MultEQ", value)
 
-    async def async_set_dynamic_eq(self, on: bool):
-        await self._audyssey_set("DynamicEQ", "1" if on else "2")
+    async def async_set_dynamic_eq(self, on: bool) -> bool:
+        return await self._audyssey_set("DynamicEQ", "1" if on else "2")
 
-    async def async_set_dynamic_volume(self, value: str):
-        await self._audyssey_set("DynamicVolume", value)
+    async def async_set_dynamic_volume(self, value: str) -> bool:
+        return await self._audyssey_set("DynamicVolume", value)
 
-    async def async_set_reference_level_offset(self, value: str):
-        await self._audyssey_set("ReferenceLevelOffset", value)
+    async def async_set_reference_level_offset(self, value: str) -> bool:
+        return await self._audyssey_set("ReferenceLevelOffset", value)
 
-    async def async_set_lfc(self, on: bool):
-        await self._audyssey_set("AudysseyLFC", "1" if on else "2")
+    async def async_set_lfc(self, on: bool) -> bool:
+        return await self._audyssey_set("AudysseyLFC", "1" if on else "2")
 
-    async def async_set_containment_amount(self, value: str):
-        await self._audyssey_set("Containmentamount", value)
+    async def async_set_containment_amount(self, value: str) -> bool:
+        return await self._audyssey_set("Containmentamount", value)
 
     async def async_get_audio_delay_config(self) -> dict:
         text = await self._ajax_get("audio", 6)
@@ -359,16 +367,16 @@ class DenonAdvancedAudioApi:
             text = await self._http_get_text(url)
             m = re.search(r"<MainZone[^>]*>([^<]*)</MainZone>", text)
             if m and m.group(1).strip():
-                result["main"] = m.group(1).strip()
+                result["main"] = html.unescape(m.group(1)).strip()
             m = re.search(r"<Zone2[^>]*>([^<]*)</Zone2>", text)
             if m and m.group(1).strip():
-                result["zone2"] = m.group(1).strip()
+                result["zone2"] = html.unescape(m.group(1)).strip()
             m = re.search(r"<Zone3[^>]*>([^<]*)</Zone3>", text)
             if m and m.group(1).strip():
-                result["zone3"] = m.group(1).strip()
+                result["zone3"] = html.unescape(m.group(1)).strip()
             m = re.search(r"<Zone4[^>]*>([^<]*)</Zone4>", text)
             if m and m.group(1).strip():
-                result["zone4"] = m.group(1).strip()
+                result["zone4"] = html.unescape(m.group(1)).strip()
         except Exception:
             pass
         return result
@@ -539,6 +547,8 @@ class DenonAdvancedAudioApi:
             text = await self._ajax_get("network", 6)
             default_name = self._extract(text, "DefaultName")
             current_name = self._extract(text, "CurrentName")
+            default_name = html.unescape(default_name) if default_name else None
+            current_name = html.unescape(current_name) if current_name else None
             if default_name:
                 model = default_name.strip()
                 if model.lower().startswith("denon "):
@@ -573,7 +583,22 @@ class DenonAdvancedAudioApi:
             raise HomeAssistantError(f"Failed to set sound mode: {err}") from err
         await asyncio.sleep(0.3)
 
-    async def async_get_all(self) -> dict:
+    async def async_select_sound_mode(self, genre: str, name: str, *, switch_genre: bool) -> None:
+        """Pick a mode from the receiver's own list (genre MOV, MUS or GAM)."""
+        await self._require_zone_powered("change sound mode")
+        try:
+            offered = await self._telnet.async_select_sound_mode(
+                genre, name, switch_genre=switch_genre
+            )
+        except (TimeoutError, OSError) as err:
+            raise HomeAssistantError(f"Failed to set sound mode: {err}") from err
+        if not offered:
+            raise HomeAssistantError(
+                f"The receiver does not offer the sound mode {name} for the current source"
+            )
+
+    async def async_get_all(self, *, include_slow: bool = True) -> dict:
+        """Read everything; without include_slow the rarely changing values stay None."""
         data = {
             "speaker_preset": None,
             "restorer": None,
@@ -592,7 +617,7 @@ class DenonAdvancedAudioApi:
             "reference_level_offset": None,
             "lfc": None,
             "containment_amount": None,
-            "containment_amount_enabled": False,
+            "containment_amount_enabled": None,
             "auto_lip_sync": None,
             "audio_delay_adjust": None,
             "zone_power_main": None,
@@ -622,9 +647,10 @@ class DenonAdvancedAudioApi:
             "video_output_res": None,
             "sound_mode": None,
             "input_signal_type": None,
+            "sound_mode_list": None,
         }
 
-        self._http_answered = False
+        self.http_answered = False
         sem = asyncio.Semaphore(4)
 
         async def run_safe(coro):
@@ -644,13 +670,16 @@ class DenonAdvancedAudioApi:
             "audyssey_config": run_safe(self.async_get_audyssey_config()),
             "audio_delay": run_safe(self.async_get_audio_delay_config()),
             "zone_power": run_safe(self.async_get_zone_power()),
-            "zone_names": run_safe(self.async_get_zone_names()),
             "eco": run_safe(self.async_get_eco_config()),
             "dimmer": run_safe(self.async_get_front_display()),
-            "network_info": run_safe(self.async_get_network_info()),
-            "diagnostics": run_safe(self.async_get_network_diagnostics()),
             "now_playing": run_safe(self.async_get_now_playing()),
         }
+        if include_slow:
+            tasks |= {
+                "zone_names": run_safe(self.async_get_zone_names()),
+                "network_info": run_safe(self.async_get_network_info()),
+                "diagnostics": run_safe(self.async_get_network_diagnostics()),
+            }
 
         keys = list(tasks.keys())
         results = await asyncio.gather(*[tasks[k] for k in keys])
@@ -658,7 +687,7 @@ class DenonAdvancedAudioApi:
 
         # Single failed requests are tolerated, but no answer at all means the receiver is gone.
         now_playing = res_dict["now_playing"] or {}
-        if not self._http_answered and all(v is None for v in now_playing.values()):
+        if not self.http_answered and all(v is None for v in now_playing.values()):
             raise HomeAssistantError("The receiver does not answer over HTTP or telnet")
 
         if res_dict["speaker_preset"] is not None:
@@ -705,7 +734,7 @@ class DenonAdvancedAudioApi:
             data["zone_power_zone3"] = zp.get("zone3")
             data["zone_power_zone4"] = zp.get("zone4")
 
-        zn = res_dict["zone_names"]
+        zn = res_dict.get("zone_names")
         if zn:
             data["zone_names"] = zn
 
@@ -720,7 +749,7 @@ class DenonAdvancedAudioApi:
         if res_dict["dimmer"] is not None:
             data["front_display_dimmer"] = res_dict["dimmer"]
 
-        ni = res_dict["network_info"]
+        ni = res_dict.get("network_info")
         if ni:
             data["network_ip"] = ni.get("ip_address")
             data["network_mac_ethernet"] = ni.get("mac_ethernet")
@@ -728,7 +757,7 @@ class DenonAdvancedAudioApi:
             data["network_connection"] = ni.get("connection")
             data["network_dhcp"] = ni.get("dhcp")
 
-        nd = res_dict["diagnostics"]
+        nd = res_dict.get("diagnostics")
         if nd:
             data["diag_physical"] = nd.get("physical")
             data["diag_router"] = nd.get("router")
@@ -743,5 +772,6 @@ class DenonAdvancedAudioApi:
             data["video_output_res"] = np.get("video_output_res")
             data["sound_mode"] = np.get("sound_mode")
             data["input_signal_type"] = np.get("input_signal_type")
+            data["sound_mode_list"] = np.get("sound_mode_list")
 
         return data

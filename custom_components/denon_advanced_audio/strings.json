@@ -19,6 +19,7 @@
       }
     },
     "error": {
+      "invalid_url": "This is not a valid address. Enter the IP address or the full URL of the receiver.",
       "cannot_connect": "Cannot connect to Denon AVR.",
       "invalid_response": "Connected, but Denon AVR did not return a valid Speaker Preset response.",
       "unknown": "Unexpected error."
@@ -26,6 +27,157 @@
     "abort": {
       "already_configured": "This Denon AVR is already configured.",
       "reconfigure_successful": "The receiver address was updated."
+    }
+  },
+  "entity": {
+    "number": {
+      "audio_delay_adjust": {
+        "name": "Audio Delay"
+      },
+      "containment_amount": {
+        "name": "Containment Amount"
+      },
+      "subwoofer_level_1": {
+        "name": "Subwoofer Level 1"
+      },
+      "subwoofer_level_2": {
+        "name": "Subwoofer Level 2"
+      }
+    },
+    "select": {
+      "auto_standby_main": {
+        "name": "Auto Standby Main Zone"
+      },
+      "auto_standby_zone2": {
+        "name": "Auto Standby Zone 2"
+      },
+      "dynamic_volume": {
+        "name": "Dynamic Volume"
+      },
+      "eco_mode": {
+        "name": "ECO Mode"
+      },
+      "front_display": {
+        "name": "Front Display"
+      },
+      "multeq": {
+        "name": "MultEQ XT32"
+      },
+      "mute_level": {
+        "name": "Mute Level"
+      },
+      "network_control": {
+        "name": "Network Control"
+      },
+      "on_screen_display": {
+        "name": "On Screen Display"
+      },
+      "power_on_default": {
+        "name": "Power On Default"
+      },
+      "power_on_level": {
+        "name": "Power On Level"
+      },
+      "reference_level_offset": {
+        "name": "Reference Level Offset"
+      },
+      "restorer": {
+        "name": "Restorer"
+      },
+      "sound_mode_full": {
+        "name": "Sound Mode"
+      },
+      "sound_mode_quick": {
+        "name": "Sound Mode (Quick)"
+      },
+      "speaker_preset": {
+        "name": "Speaker Preset"
+      },
+      "volume_limit": {
+        "name": "Volume Limit"
+      },
+      "volume_scale": {
+        "name": "Volume Scale"
+      }
+    },
+    "sensor": {
+      "audio_category": {
+        "name": "Audio Category"
+      },
+      "audio_format": {
+        "name": "Audio Format"
+      },
+      "audio_sample_rate": {
+        "name": "Audio Sample Rate"
+      },
+      "connection_type": {
+        "name": "Connection Type"
+      },
+      "dhcp": {
+        "name": "DHCP"
+      },
+      "input_signal_type": {
+        "name": "Input Signal Type"
+      },
+      "internet_access": {
+        "name": "Internet Access"
+      },
+      "ip_address": {
+        "name": "IP Address"
+      },
+      "mac_ethernet": {
+        "name": "MAC Address (Ethernet)"
+      },
+      "mac_wifi": {
+        "name": "MAC Address (Wi-Fi)"
+      },
+      "output_channels": {
+        "name": "Output Channels (Estimated)"
+      },
+      "physical_connection": {
+        "name": "Physical Connection"
+      },
+      "router_access": {
+        "name": "Router Access"
+      },
+      "sound_mode": {
+        "name": "Sound Mode"
+      },
+      "video_input_res": {
+        "name": "Video Input Resolution"
+      },
+      "video_output_res": {
+        "name": "Video Output Resolution"
+      },
+      "video_scaling": {
+        "name": "Video Scaling"
+      }
+    },
+    "switch": {
+      "airplay": {
+        "name": "AirPlay"
+      },
+      "auto_lip_sync": {
+        "name": "Auto Lip Sync"
+      },
+      "dynamic_eq": {
+        "name": "Dynamic EQ"
+      },
+      "lfc": {
+        "name": "LFC"
+      },
+      "zone_power_main": {
+        "name": "Main Zone Power"
+      },
+      "zone_power_zone2": {
+        "name": "Zone 2 Power"
+      },
+      "zone_power_zone3": {
+        "name": "Zone 3 Power"
+      },
+      "zone_power_zone4": {
+        "name": "Zone 4 Power"
+      }
     }
   }
 }
