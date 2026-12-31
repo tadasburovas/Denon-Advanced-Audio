@@ -115,8 +115,10 @@ def _video_scaling(data: dict[str, Any]) -> str | None:
     video_in, video_out = data.get("video_input_res"), data.get("video_output_res")
     if not video_in or not video_out:
         return None  # no telnet answer: unknown, not "no signal"
+    if video_out == NO_SIGNAL:
+        return NO_SIGNAL  # e.g. the TV is off
     if video_in == NO_SIGNAL:
-        return NO_SIGNAL if video_out == NO_SIGNAL else "TV Audio (ARC)"
+        return "TV Audio (ARC)"
     if video_in == video_out:
         return "Passthrough"
     rank_in, rank_out = _resolution_rank(video_in), _resolution_rank(video_out)

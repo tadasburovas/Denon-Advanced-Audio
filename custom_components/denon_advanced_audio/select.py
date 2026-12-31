@@ -380,7 +380,7 @@ class DenonSoundModeQuickSelect(DenonBaseEntity, SelectEntity):
             # other categories (e.g. Music landing on Stereo), this is the only way to still
             # show "Music" instead of unknown afterwards.
             self.coordinator.last_sound_mode_family = option
-            self.coordinator.async_forget_sound_mode_list()
+            self.coordinator.async_forget_active_sound_mode()
             await self.coordinator.async_request_refresh()
 
 
@@ -445,13 +445,13 @@ class DenonSoundModeSelect(DenonBaseEntity, SelectEntity):
                 mode.genre, mode.name, switch_genre=not active or active.genre != mode.genre
             )
             self.coordinator.last_sound_mode_family = GENRE_TO_FAMILY[mode.genre]
-            self.coordinator.async_forget_sound_mode_list()
+            self.coordinator.async_forget_active_sound_mode()
             await self.coordinator.async_request_refresh()
             return
         v = SOUND_MODE_SET.get(option)
         if v:
             await self.coordinator.api.async_set_sound_mode(v)
-            self.coordinator.async_forget_sound_mode_list()
+            self.coordinator.async_forget_active_sound_mode()
             if option in SOUND_MODE_GROUPS["Pure"]:
                 # "Auto" never reads back under its own name (it's a resolving mode itself), so
                 # picking it explicitly is the only way the Quick select's Pure button can ever

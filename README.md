@@ -115,7 +115,7 @@ Change the receiver address (e.g. after its IP changed) with **Reconfigure** (�
 | Audio Category | sensor | Diagnostic. `Dolby`, `DTS`, `PCM`, `Multi-ch PCM`, `Auro-3D`, `HEOS/Streaming`, … | ✅ |
 | Audio Sample Rate | sensor | Diagnostic. e.g. `48 kHz` | ✅ |
 | Video Input / Output Resolution | sensor | Diagnostic. e.g. `4K50`, `1080p60` | ✅ |
-| Video Scaling | sensor | Diagnostic. `Passthrough` / `Upscaling` / `Downscaling` / `TV Audio (ARC)` | ✅ |
+| Video Scaling | sensor | Diagnostic. `Passthrough` / `Upscaling` / `Downscaling` / `TV Audio (ARC)` / `No signal` | ✅ |
 | Sound Mode | sensor | Diagnostic. The receiver's active mode as reported | ✅ |
 | Input Signal Type | sensor | Diagnostic | ✅ |
 | Output Channels (Estimated) | sensor | Diagnostic. Estimated from the source format, sound mode and subwoofer; not reported by the receiver | ❌ |

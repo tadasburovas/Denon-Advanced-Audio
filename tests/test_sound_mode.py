@@ -211,10 +211,54 @@ async def test_modes_of_another_signal(show):
     assert full.attributes["options"] == ["Stereo", "Dolby Digital"]
 
 
-async def test_new_mode_without_a_list_drops_the_old_list(show):
-    await show("STEREO", _full(("GAM", "Stereo")))
-    full, quick = await show("DIRECT", "")
+DOLBY = (
+    "OPSMLALL MOV010Stereo\rOPSMLALL MOV021Dolby Audio - Dolby Digital\r"
+    "OPSMLALL MOV030Mono Movie\rOPSMLALL PUR040Direct\rOPSMLALL END\r"
+)
+
+
+async def test_new_mode_without_a_list_keeps_the_options(show):
+    await show("DOLBY AUDIO-DD", DOLBY)
+    full, quick = await show("STEREO", "")
+    assert (full.state, quick.state) == ("Stereo", "Movie")
+    assert full.attributes["options"] == ["Stereo", "Dolby Digital", "Mono Movie"]
+    full, quick = await show("DIRECT", "")  # not the mode that was active in the old list
     assert (full.state, quick.state) == ("Direct", "Pure")
+    full, _ = await show("STEREO", _full(("GAM", "Stereo")))  # a new list replaces the old one
+    assert "Video Game" in full.attributes["options"]
+
+
+async def test_picked_mode_keeps_the_options_until_the_next_list(hass, show):
+    await show("DOLBY AUDIO-DD", DOLBY)
+    telnet = show.coordinator.api._telnet
+    answer = {**NOW_PLAYING, "sound_mode": "STEREO", "sound_mode_list": None}
+    with (
+        patch.object(telnet, "async_select_sound_mode", AsyncMock(return_value=True)),
+        patch.object(telnet, "async_query_now_playing", AsyncMock(return_value=answer)),
+    ):
+        await hass.services.async_call(
+            "select",
+            "select_option",
+            {"entity_id": show.eid("sound_mode_full"), "option": "Stereo"},
+            blocking=True,
+        )
+        await hass.async_block_till_done()
+    full = hass.states.get(show.eid("sound_mode_full"))
+    assert full.state == "Stereo"
+    assert full.attributes["options"] == ["Stereo", "Dolby Digital", "Mono Movie"]
+
+
+@pytest.mark.parametrize("key", ["audio_format_raw", "input_signal_type"])
+async def test_new_signal_drops_the_old_list(show, now_playing, key):
+    await show("DOLBY AUDIO-DD", DOLBY)
+    now_playing.side_effect = lambda: {
+        **NOW_PLAYING,
+        "sound_mode": "STEREO",
+        "sound_mode_list": None,
+        key: "something else",
+    }
+    await show.coordinator.async_refresh()
+    assert show.coordinator.data["sound_mode_list"] is None
 
 
 async def test_pick_stays_in_the_active_category(hass, show):

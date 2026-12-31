@@ -78,9 +78,17 @@ class DenonAdvancedAudioCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.async_update_listeners()
 
     @callback
-    def async_forget_sound_mode_list(self) -> None:
-        """Drop the list after a mode change: its active mode is no longer right."""
-        self.data = {**self.data, "sound_mode_list": None}
+    def async_forget_active_sound_mode(self) -> None:
+        """After a mode change the list still holds, but not its mark of the active mode.
+
+        The receiver needs a few seconds before it can send the list again.
+        """
+        if modes := self.data.get("sound_mode_list"):
+            modes = [mode._replace(active=False) for mode in modes]
+            self.data = {**self.data, "sound_mode_list": modes}
+
+    def _changed(self, new_data: dict[str, Any], *keys: str) -> bool:
+        return any(new_data[key] not in (None, self.data.get(key)) for key in keys)
 
     async def _async_update_data(self) -> dict:
         try:
@@ -92,9 +100,12 @@ class DenonAdvancedAudioCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._slow_due = 0.0  # read again after a reconnect: the address may have changed
             elif include_slow and new_data["network_ip"] and new_data["zone_names"]["main"]:
                 self._slow_due = now + SLOW_INTERVAL  # otherwise incomplete: retry next poll
-            if self.data and new_data["sound_mode"] not in (None, self.data.get("sound_mode")):
-                self.async_forget_sound_mode_list()
             if self.data:
+                if self._changed(new_data, "audio_format_raw", "input_signal_type"):
+                    # Other modes may be possible now.
+                    self.data = {**self.data, "sound_mode_list": None}
+                elif self._changed(new_data, "sound_mode"):
+                    self.async_forget_active_sound_mode()
                 for key, val in new_data.items():
                     if key in NOW_PLAYING_KEYS:
                         self._missed[key] = 0 if val is not None else self._missed.get(key, 0) + 1

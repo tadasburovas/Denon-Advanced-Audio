@@ -83,6 +83,7 @@ async def test_containment_survives_one_failed_request(hass, coordinator, receiv
         ("No signal", "No signal", ("No signal", "No signal", "No signal")),
         ("No signal", "2160p60", ("No signal", "2160p60", "TV Audio (ARC)")),
         ("1080p60", "2160p60", ("1080p60", "2160p60", "Upscaling")),
+        ("2160p50", "No signal", ("2160p50", "No signal", "No signal")),
     ],
 )
 async def test_video_unknown_is_not_no_signal(
