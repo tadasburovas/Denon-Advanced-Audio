@@ -10,7 +10,7 @@ description: Set up, run, write or fix tests for this Home Assistant integration
 Single test while iterating: `.venv/Scripts/python -m pytest -q --no-header -x tests/test_x.py::test_y` with `PYTHONPATH=scripts/winshim` on Windows.
 Read only the failing test's traceback; don't open passing test files.
 
-## One-time setup (if check.py warns the harness is missing)
+## One-time setup (if check.py says ruff or the tests were NOT run)
 Windows (PowerShell): `py -3.14 -m venv .venv; .venv\Scripts\python -m pip install -r requirements_test.txt`
 Linux/macOS: `python3.14 -m venv .venv && .venv/bin/pip install -r requirements_test.txt`
 HA's test harness is POSIX-only; `scripts/winshim/` (fcntl/resource stubs + socket shim) makes it run natively on Windows. If a new HA version breaks the shim, CI on Linux remains the source of truth.
